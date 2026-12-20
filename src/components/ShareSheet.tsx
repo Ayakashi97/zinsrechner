@@ -28,7 +28,7 @@ export function ShareSheet({ loan, publicUrl, setToken, onClose }: { loan: Loan;
   return (
     <Sheet title="Teilen" onClose={onClose}>
       <p className="mb-5 px-4 text-sub text-ink2">
-        Über den Link sieht {loan.name} dieses Darlehen: Stand, Verlauf und Buchungen. Nur lesen, ohne Notizen und ohne andere Darlehen.
+        Über den Link sieht {loan.name} dieses Guthaben: Stand, Verlauf und Buchungen. Nur lesen, ohne Notizen und ohne andere Guthaben.
       </p>
       {!loan.shareToken ? (
         <Group>
@@ -58,7 +58,7 @@ export function ShareSheet({ loan, publicUrl, setToken, onClose }: { loan: Loan;
                   setTimeout(() => setCopied(false), 1500)
                 }}
               />
-              {canShare && <IconButton icon="share" label="Link senden" onClick={() => navigator.share({ title: `Darlehen ${loan.name}`, url }).catch(() => {})} />}
+              {canShare && <IconButton icon="share" label="Link senden" onClick={() => navigator.share({ title: `Guthaben ${loan.name}`, url }).catch(() => {})} />}
             </Row>
           </Group>
           <Group footer="Ein neuer Link macht den alten ungültig.">

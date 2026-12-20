@@ -15,7 +15,7 @@ export function NewLoanSheet({ today, onCreate, onClose }: { today: string; onCr
   const create = () => ok && onCreate({ id: randomId(), name: name.trim(), settings: { startDate: date, startCapital: c, rate: r }, events: [] })
 
   return (
-    <Sheet title="Neues Darlehen" onClose={onClose} action={{ label: 'Anlegen', onClick: create, disabled: !ok }}>
+    <Sheet title="Neues Guthaben" onClose={onClose} action={{ label: 'Anlegen', onClick: create, disabled: !ok }}>
       <form
         onSubmit={(e) => {
           e.preventDefault()

@@ -147,7 +147,7 @@ export function BookingSheet({
 
         {!isEnd && !event && (
           <div className="mt-6">
-            <Group footer="Zahlt Kapital und Zinstopf komplett aus und schließt das Darlehen ab.">
+            <Group footer="Zahlt Kapital und Zinstopf komplett aus und schließt das Guthaben ab.">
               <Row>
                 <button type="button" onClick={() => setType('ENDABRECHNUNG')} className="min-h-6 w-full text-left text-accent">
                   Endabrechnung …

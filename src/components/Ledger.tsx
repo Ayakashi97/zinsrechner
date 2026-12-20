@@ -4,7 +4,7 @@ import { Group, Icon, Row } from './ui'
 
 const title = (e: Entry) =>
   ({
-    START: 'Darlehen vergeben',
+    START: 'Startbetrag',
     AUFSTOCKUNG: 'Aufstockung',
     RUECKZAHLUNG: 'Rückzahlung',
     ZINSAENDERUNG: `Zinssatz ${pct(e.rate)}`,

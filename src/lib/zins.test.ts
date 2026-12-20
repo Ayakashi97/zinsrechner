@@ -112,10 +112,10 @@ describe('parseBetrag', () => {
 
 import { parseState } from './storage'
 describe('parseState', () => {
-  it('macht aus einem v1-Backup ein Darlehen', () => {
+  it('macht aus einem v1-Backup ein Guthaben', () => {
     const s = parseState({ settings: { startDate: '2026-01-01', startCapital: '1000', rate: '4' }, events: [] })
     expect(s.loans).toHaveLength(1)
-    expect(s.loans[0].name).toBe('Darlehen')
+    expect(s.loans[0].name).toBe('Guthaben')
   })
   it('lehnt Buchungen vor dem Start ab', () => {
     expect(() =>

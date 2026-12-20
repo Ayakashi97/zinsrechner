@@ -65,7 +65,7 @@ export function SettingsSheet({
     try {
       const next = parseState(JSON.parse(await f.text()))
       const n = next.loans.length
-      if (!confirm(`Backup mit ${n} Darlehen laden? Alle aktuellen Daten werden dabei ersetzt.`)) return
+      if (!confirm(`Backup mit ${n} Guthaben laden? Alle aktuellen Daten werden dabei ersetzt.`)) return
       setState(next)
       onClose()
     } catch (e) {
@@ -77,7 +77,7 @@ export function SettingsSheet({
     <Sheet title="Einstellungen" onClose={onClose}>
       {loan && (
         <>
-          <Group title="Darlehen">
+          <Group title="Guthaben">
             <Row>
               <label htmlFor="s-name" className="flex-1">
                 Name
@@ -143,7 +143,7 @@ export function SettingsSheet({
             ) : (
               <Row>
                 <button type="button" onClick={() => setConfirmDelete(true)} className="min-h-6 text-danger">
-                  Darlehen löschen …
+                  Guthaben löschen …
                 </button>
               </Row>
             )}
@@ -151,7 +151,7 @@ export function SettingsSheet({
         </>
       )}
 
-      <Group title="Daten" footer="Das Backup enthält alle Darlehen. Gespeichert wird automatisch auf dem Server.">
+      <Group title="Daten" footer="Das Backup enthält alle Guthaben. Gespeichert wird automatisch auf dem Server.">
         <Row>
           <button type="button" onClick={exportJson} className="min-h-6 text-accent">
             Backup exportieren
@@ -184,7 +184,7 @@ export function SettingsSheet({
             }}
             className="min-h-6 text-accent"
           >
-            Beispiel-Darlehen hinzufügen
+            Beispiel-Guthaben hinzufügen
           </button>
         </Row>
       </Group>

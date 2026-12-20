@@ -63,10 +63,10 @@ export function parseLoan(raw: unknown, where: string): Loan {
 export function parseState(raw: unknown): AppState {
   if (!raw || typeof raw !== 'object') fail('kein Objekt')
   const r = raw as Record<string, unknown>
-  if (!('loans' in r) && 'settings' in r) return { loans: [parseLoan({ id: 'v1', name: 'Darlehen', ...r }, 'Darlehen')] }
-  if (!Array.isArray(r.loans)) fail('Darlehen fehlen')
-  const loans = (r.loans as unknown[]).map((l, i) => parseLoan(l, `Darlehen ${i + 1}`))
-  if (new Set(loans.map((l) => l.id)).size !== loans.length) fail('doppelte Darlehen-ID')
+  if (!('loans' in r) && 'settings' in r) return { loans: [parseLoan({ id: 'v1', name: 'Guthaben', ...r }, 'Guthaben')] }
+  if (!Array.isArray(r.loans)) fail('Guthaben fehlen')
+  const loans = (r.loans as unknown[]).map((l, i) => parseLoan(l, `Guthaben ${i + 1}`))
+  if (new Set(loans.map((l) => l.id)).size !== loans.length) fail('doppelte Guthaben-ID')
   return { loans }
 }
 
@@ -116,6 +116,6 @@ export const logout = () => fetch('api/logout', { method: 'POST' })
 export async function loadShare(token: string): Promise<Loan> {
   const res = await fetch(`api/share?t=${encodeURIComponent(token)}`, { cache: 'no-store' })
   const body = await jsonOrNull(res)
-  if (!res.ok) throw new Error(res.status === 404 ? 'Dieser Link wurde beendet oder durch einen neuen ersetzt. Bitte die Person, die ihn dir geschickt hat, um einen neuen Link.' : 'Das Darlehen konnte gerade nicht geladen werden. Bitte später erneut versuchen.')
-  return parseLoan(body?.loan, 'Darlehen')
+  if (!res.ok) throw new Error(res.status === 404 ? 'Dieser Link wurde beendet oder durch einen neuen ersetzt. Bitte die Person, die ihn dir geschickt hat, um einen neuen Link.' : 'Das Guthaben konnte gerade nicht geladen werden. Bitte später erneut versuchen.')
+  return parseLoan(body?.loan, 'Guthaben')
 }

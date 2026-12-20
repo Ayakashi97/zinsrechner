@@ -45,7 +45,7 @@ function ShareView({ token }: { token: string }) {
     const embedded = document.getElementById('share-data')?.textContent
     if (embedded) {
       try {
-        setLoan(parseLoan(JSON.parse(embedded), 'Darlehen'))
+        setLoan(parseLoan(JSON.parse(embedded), 'Guthaben'))
       } catch (e) {
         setError((e as Error).message)
       }
@@ -61,7 +61,7 @@ function ShareView({ token }: { token: string }) {
           <div className="mx-auto mb-5 grid size-16 place-items-center rounded-full bg-accent/15 text-accent">
             <Icon name="unlink" className="size-[30px]" />
           </div>
-          <h1 className="text-title font-semibold">{error.startsWith('Das Darlehen') ? 'Gerade nicht erreichbar' : 'Link nicht gültig'}</h1>
+          <h1 className="text-title font-semibold">{error.startsWith('Das Guthaben') ? 'Gerade nicht erreichbar' : 'Link nicht gültig'}</h1>
           <p className="mt-2.5 text-sub text-ink2">{error}</p>
           <p className="mt-7 text-foot text-ink2">Zinsrechner</p>
         </div>
@@ -74,7 +74,7 @@ function ShareView({ token }: { token: string }) {
       left={
         <div>
           <h1 className="text-body leading-tight font-semibold">{loan.name}</h1>
-          <p className="text-foot text-ink2">Darlehen · nur Ansicht</p>
+          <p className="text-foot text-ink2">Guthaben · nur Ansicht</p>
         </div>
       }
     >
@@ -192,11 +192,11 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
 
       {state.loans.length === 0 ? (
         <div className="mx-auto max-w-sm pt-24 text-center">
-          <h2 className="text-large leading-tight font-bold">Noch kein Darlehen</h2>
-          <p className="mt-2 text-sub text-ink2">Lege für jede Person, der du Geld geliehen hast, ein eigenes Darlehen an.</p>
+          <h2 className="text-large leading-tight font-bold">Noch kein Guthaben</h2>
+          <p className="mt-2 text-sub text-ink2">Lege für jede Person, der du Geld geliehen hast, ein eigenes Guthaben an.</p>
           <button type="button" onClick={() => setModal({ kind: 'new' })} className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-6 font-semibold text-white">
             <Icon name="plus" className="size-5" />
-            Darlehen anlegen
+            Guthaben anlegen
           </button>
         </div>
       ) : current ? (
@@ -252,7 +252,7 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
 /** Pill with the current loan's name; a native <select> on top gives the system picker. */
 function LoanSwitcher({ loans, value, onChange, onNew }: { loans: Loan[]; value: View; onChange: (v: View) => void; onNew: () => void }) {
   if (loans.length === 0) return <h1 className="text-body font-semibold">Zinsrechner</h1>
-  const label = value === 'all' ? 'Alle Darlehen' : (loans.find((l) => l.id === value)?.name ?? '')
+  const label = value === 'all' ? 'Alle Guthaben' : (loans.find((l) => l.id === value)?.name ?? '')
   return (
     <span className="relative inline-flex">
       <span aria-hidden className="flex min-h-9 max-w-[52vw] items-center gap-1 rounded-full bg-fill px-3.5 font-semibold sm:max-w-xs">
@@ -260,18 +260,18 @@ function LoanSwitcher({ loans, value, onChange, onNew }: { loans: Loan[]; value:
         <Icon name="down" className="size-4 shrink-0 text-ink2" />
       </span>
       <select
-        aria-label="Darlehen wählen"
+        aria-label="Guthaben wählen"
         value={value}
         onChange={(e) => (e.target.value === '__new' ? onNew() : onChange(e.target.value))}
         className="absolute inset-0 cursor-pointer appearance-none opacity-0"
       >
-        {loans.length > 1 && <option value="all">Alle Darlehen</option>}
+        {loans.length > 1 && <option value="all">Alle Guthaben</option>}
         {loans.map((l) => (
           <option key={l.id} value={l.id}>
             {l.name}
           </option>
         ))}
-        <option value="__new">Neues Darlehen …</option>
+        <option value="__new">Neues Guthaben …</option>
       </select>
     </span>
   )

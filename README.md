@@ -1,6 +1,6 @@
 # Zinsrechner
 
-Verwaltet privat verliehenes Geld: Tageszins (Actual/Actual), Zinstopf mit Gutschrift am 1.1., Aufstockungen, Rückzahlungen, Zinsänderungen, Endabrechnung. Mehrere Darlehen, ein Admin-Login, schreibgeschützte Teilen-Links pro Darlehen. Details zur Rechnung und zum Aufbau: [PLAN.md](PLAN.md).
+Verwaltet privat verliehenes Geld: Tageszins (Actual/Actual), Zinstopf mit Gutschrift am 1.1., Aufstockungen, Rückzahlungen, Zinsänderungen, Endabrechnung. Mehrere Guthaben, ein Admin-Login, schreibgeschützte Teilen-Links pro Guthaben. Details zur Rechnung und zum Aufbau: [PLAN.md](PLAN.md).
 
 ## Lokal entwickeln
 
@@ -44,7 +44,7 @@ Die Daten liegen in `/data` des Add-ons und sind in jedem HA-Backup enthalten.
 Ein Teilen-Link funktioniert nur dort, wo die App erreichbar ist. Damit die Person den Link auch außerhalb deines Heimnetzes öffnen kann, braucht der Container eine öffentliche HTTPS-Adresse, z. B. über das **Cloudflared-Add-on** (Cloudflare Tunnel, Ziel `http://homeassistant.local:8099` bzw. die interne Adresse des Add-ons). Diese Adresse trägst du dann als `public_url` ein, z. B. `https://zins.example.com`.
 
 ⚠️ Die App ist dann aus dem Internet erreichbar:
-- Ohne Login kommt man nur an einzelne Darlehen über deren Teilen-Link, alles andere ist durch das Admin-Passwort geschützt. Nimm ein langes Passwort.
+- Ohne Login kommt man nur an einzelne Guthaben über deren Teilen-Link, alles andere ist durch das Admin-Passwort geschützt. Nimm ein langes Passwort.
 - Port 8099 **nicht** direkt im Router freigeben, weil die Verbindung dann unverschlüsselt (HTTP) wäre. Nimm einen Tunnel oder Reverse-Proxy mit HTTPS.
 - Wer einen Link nicht mehr haben soll: in der App unter Teilen „Neuen Link erzeugen“ oder „Teilen beenden“.
 

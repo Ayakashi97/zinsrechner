@@ -54,7 +54,7 @@ export function Overview({ loans, today, stichtag, setStichtag, onInfo, onOpen }
   const sum = (k: 'total' | 'capital' | 'pot' | 'daily') => rows.reduce((s, r) => s.add(r.day?.[k] ?? 0), ZERO)
   return (
     <>
-      <Hero {...{ today, stichtag, setStichtag, onInfo }} total={sum('total')} capital={sum('capital')} pot={sum('pot')} daily={sum('daily')} caption={`Gesamtwert aller ${loans.length} Darlehen`} />
+      <Hero {...{ today, stichtag, setStichtag, onInfo }} total={sum('total')} capital={sum('capital')} pot={sum('pot')} daily={sum('daily')} caption={`Gesamtwert aller ${loans.length} Guthaben`} />
       <Group>
         {rows.map(({ loan, day }) => (
           <Row key={loan.id} className="py-0! pr-0!">
