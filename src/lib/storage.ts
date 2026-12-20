@@ -116,6 +116,6 @@ export const logout = () => fetch('api/logout', { method: 'POST' })
 export async function loadShare(token: string): Promise<Loan> {
   const res = await fetch(`api/share?t=${encodeURIComponent(token)}`, { cache: 'no-store' })
   const body = await jsonOrNull(res)
-  if (!res.ok) throw new Error(body?.error ?? 'Dieser Link ist nicht (mehr) gültig.')
+  if (!res.ok) throw new Error(res.status === 404 ? 'Dieser Link wurde beendet oder durch einen neuen ersetzt. Bitte die Person, die ihn dir geschickt hat, um einen neuen Link.' : 'Das Darlehen konnte gerade nicht geladen werden. Bitte später erneut versuchen.')
   return parseLoan(body?.loan, 'Darlehen')
 }

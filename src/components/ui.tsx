@@ -145,6 +145,7 @@ const paths = {
   back: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   copy: 'M9 9h10v12H9zM5 15V3h10',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  unlink: 'M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 4 8M8 12h3M3 3l18 18',
 }
 export type IconName = keyof typeof paths
 

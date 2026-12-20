@@ -44,7 +44,19 @@ function ShareView({ token }: { token: string }) {
     loadShare(token).then(setLoan, (e: Error) => setError(e.message))
   }, [token])
 
-  if (error) return <Center>{error}</Center>
+  if (error)
+    return (
+      <div className="grid min-h-dvh place-items-center p-6">
+        <div className="w-full max-w-[400px] rounded-[20px] bg-surface px-7 pt-10 pb-8 text-center">
+          <div className="mx-auto mb-5 grid size-16 place-items-center rounded-full bg-accent/15 text-accent">
+            <Icon name="unlink" className="size-[30px]" />
+          </div>
+          <h1 className="text-title font-semibold">{error.startsWith('Das Darlehen') ? 'Gerade nicht erreichbar' : 'Link nicht gültig'}</h1>
+          <p className="mt-2.5 text-sub text-ink2">{error}</p>
+          <p className="mt-7 text-foot text-ink2">Zinsrechner</p>
+        </div>
+      </div>
+    )
   if (!loan) return <Center>Wird geladen …</Center>
   const day = dayAt(loan, stichtag)
   return (

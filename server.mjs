@@ -166,9 +166,35 @@ async function serveStatic(req, res, path) {
   }
 }
 
-const notFound = (res) => {
-  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...SEC_HEADERS })
-  res.end('Nicht gefunden')
+// Self-contained error page (inline CSS, no assets: it must render under any path).
+const ERRORS = {
+  link: ['Link nicht gültig', 'Dieser Link ist abgelaufen oder wurde nie erstellt. Bitte die Person, die ihn dir geschickt hat, um einen neuen Link.'],
+  page: ['Seite nicht gefunden', 'Unter dieser Adresse gibt es nichts. Prüfe, ob der Link vollständig ist.'],
+}
+const errorPage = (title, text) => `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex"><title>${title} · Zinsrechner</title>
+<style>
+:root{color-scheme:light dark;--bg:#f2f2f7;--card:#fff;--ink:#1d1d1f;--ink2:#6e6e73;--accent:#007aff;--tint:rgba(0,122,255,.12)}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--ink:#f5f5f7;--ink2:#98989d;--accent:#0a84ff;--tint:rgba(10,132,255,.2)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);
+font:17px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:100%;max-width:400px;background:var(--card);border-radius:20px;padding:40px 28px 32px;text-align:center}
+.icon{width:64px;height:64px;margin:0 auto 20px;border-radius:50%;background:var(--tint);color:var(--accent);display:grid;place-items:center}
+h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.01em}
+p{margin:10px 0 0;font-size:15px;color:var(--ink2)}
+small{display:block;margin-top:28px;font-size:13px;color:var(--ink2)}
+</style></head>
+<body><main>
+<div class="icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 4 8M8 12h3M3 3l18 18"/></svg></div>
+<h1>${title}</h1><p>${text}</p><small>Zinsrechner</small>
+</main></body></html>`
+
+const notFound = (res, kind = 'page') => {
+  res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS })
+  res.end(errorPage(...ERRORS[kind]))
 }
 
 /**
@@ -181,10 +207,10 @@ async function shared(req, res, rest, url) {
     res.writeHead(301, { location: `shared/${url.search}`, ...SEC_HEADERS })
     return res.end()
   }
-  if (rest === '/') return (await findShared(url.searchParams.get('s'))) ? serveStatic(req, res, '/') : notFound(res)
+  if (rest === '/') return (await findShared(url.searchParams.get('s'))) ? serveStatic(req, res, '/') : notFound(res, 'link')
   if (rest === '/api/share') return api(req, res, rest, url)
   if (rest === '/favicon.svg' || /^\/assets\/[\w.-]+$/.test(rest)) return serveStatic(req, res, rest)
-  notFound(res)
+  notFound(res, 'link')
 }
 
 createServer((req, res) => {
