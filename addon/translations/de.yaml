@@ -1,0 +1,9 @@
+configuration:
+  password:
+    name: Admin-Passwort
+    description: Passwort für die Verwaltung. Ohne Passwort bleibt die App gesperrt. Ein langes Passwort wählen.
+  public_url:
+    name: Öffentliche Adresse
+    description: Adresse, unter der die App von außen erreichbar ist (z. B. https://zins.example.com). Damit werden die Teilen-Links gebaut. Leer lassen, wenn die App nur im Heimnetz läuft.
+network:
+  8099/tcp: Weboberfläche

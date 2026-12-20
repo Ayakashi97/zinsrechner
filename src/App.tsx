@@ -11,7 +11,8 @@ import { InfoSheet } from './components/InfoSheet'
 import { NewLoanSheet } from './components/NewLoanSheet'
 
 export default function App() {
-  const token = new URLSearchParams(location.search).get('s')
+  // Share view only under …/shared/ (the server already checked the token before serving it).
+  const token = location.pathname.endsWith('/shared/') ? new URLSearchParams(location.search).get('s') : null
   return token ? <ShareView token={token} /> : <Admin />
 }
 

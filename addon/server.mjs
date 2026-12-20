@@ -20,7 +20,11 @@ try {
   options = JSON.parse(readFileSync(join(DATA_DIR, 'options.json'), 'utf8'))
 } catch {}
 const PASSWORD = process.env.ADMIN_PASSWORD ?? options.password ?? ''
-const PUBLIC_URL = (process.env.PUBLIC_URL ?? options.public_url ?? '').trim().replace(/\/+$/, '')
+let PUBLIC_URL = (process.env.PUBLIC_URL || options.public_url || '').trim().replace(/\/+$/, '')
+if (PUBLIC_URL && !/^https?:\/\/[^\s/]+/.test(PUBLIC_URL)) {
+  console.warn(`WARNUNG: public_url "${PUBLIC_URL}" ist keine gültige Adresse (erwartet z. B. https://zins.example.com) und wird ignoriert.`)
+  PUBLIC_URL = ''
+}
 
 mkdirSync(DATA_DIR, { recursive: true })
 let secret
@@ -85,6 +89,11 @@ async function readBody(req) {
   }
 }
 let writeQueue = Promise.resolve()
+/** The loan behind a share token, or null. */
+async function findShared(t) {
+  if (typeof t !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(t)) return null
+  return (await readState())?.loans?.find((l) => l.shareToken === t) ?? null
+}
 async function readState() {
   try {
     return JSON.parse(await readFile(FILE, 'utf8'))
@@ -113,9 +122,7 @@ async function api(req, res, path, url) {
   if (path === '/api/logout' && req.method === 'POST') return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, '', 0) })
 
   if (path === '/api/share' && req.method === 'GET') {
-    const t = url.searchParams.get('t') ?? ''
-    const state = /^[A-Za-z0-9_-]{16,64}$/.test(t) ? await readState() : null
-    const loan = state?.loans?.find((l) => l.shareToken === t)
+    const loan = await findShared(url.searchParams.get('t'))
     if (!loan) return json(res, 404, { error: 'Dieser Link ist nicht (mehr) gültig.' })
     // Read-only view: one loan, no notes, no token.
     const { name, settings, events } = loan
@@ -155,9 +162,29 @@ async function serveStatic(req, res, path) {
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', ...SEC_HEADERS })
     res.end(data)
   } catch {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...SEC_HEADERS })
-    res.end('Nicht gefunden')
+    notFound(res)
   }
+}
+
+const notFound = (res) => {
+  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...SEC_HEADERS })
+  res.end('Nicht gefunden')
+}
+
+/**
+ * Share links: /shared/?s=<token>. Only a valid token gets the page; besides that only the
+ * page's own assets and the read-only share API are reachable. Everything else is a 404.
+ */
+async function shared(req, res, rest, url) {
+  if (rest === '') {
+    // "/shared?s=…" → "/shared/?s=…" so the page's relative asset paths resolve.
+    res.writeHead(301, { location: `shared/${url.search}`, ...SEC_HEADERS })
+    return res.end()
+  }
+  if (rest === '/') return (await findShared(url.searchParams.get('s'))) ? serveStatic(req, res, '/') : notFound(res)
+  if (rest === '/api/share') return api(req, res, rest, url)
+  if (rest === '/favicon.svg' || /^\/assets\/[\w.-]+$/.test(rest)) return serveStatic(req, res, rest)
+  notFound(res)
 }
 
 createServer((req, res) => {
@@ -168,13 +195,7 @@ createServer((req, res) => {
   } catch {
     return json(res, 400, { error: 'ungültige Adresse' })
   }
-  // Share links live under /shared/?s=…; the page and its assets/API are the same, just one level down.
-  if (path === '/shared') {
-    res.writeHead(301, { location: `shared/${url.search}`, ...SEC_HEADERS })
-    return res.end()
-  }
-  if (path.startsWith('/shared/')) path = path.slice('/shared'.length)
-  ;(path.startsWith('/api/') ? api(req, res, path, url) : serveStatic(req, res, path)).catch((e) => {
+  ;(path === '/shared' || path.startsWith('/shared/') ? shared(req, res, path.slice('/shared'.length), url) : path.startsWith('/api/') ? api(req, res, path, url) : serveStatic(req, res, path)).catch((e) => {
     const known = typeof e.code === 'number'
     if (!known) console.error(e)
     if (!res.headersSent) json(res, known ? e.code : 500, { error: known ? e.message : 'Serverfehler' })

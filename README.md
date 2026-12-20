@@ -32,7 +32,7 @@ npm test
 
 1. In HA: **Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories**, dort `https://github.com/Ayakashi97/zinsrechner` hinzufügen.
 2. „Zinsrechner“ erscheint im Store. Dort auf **Installieren** klicken (HA baut den Container auf dem Gerät).
-3. Im Reiter **Konfiguration** ein langes `password` setzen. Optional `public_url` eintragen (siehe unten). Dann **Starten**.
+3. Im Reiter **Konfiguration** ein langes **Admin-Passwort** setzen. Optional die **Öffentliche Adresse** (`public_url`) eintragen (siehe unten). Dann **Starten**.
 4. Öffnen unter `http://homeassistant.local:8099`. Auf Wunsch kannst du im Reiter „Info“ „In Seitenleiste anzeigen“ einschalten.
 
 Die Daten liegen in `/data` des Add-ons und sind in jedem HA-Backup enthalten.

@@ -1,0 +1,9 @@
+configuration:
+  password:
+    name: Admin password
+    description: Password for managing loans. Without it the app stays locked. Choose a long one.
+  public_url:
+    name: Public URL
+    description: Address where the app is reachable from outside (e.g. https://zins.example.com). Used to build share links. Leave empty if the app is only used at home.
+network:
+  8099/tcp: Web interface
