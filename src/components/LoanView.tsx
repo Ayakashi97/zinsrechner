@@ -1,9 +1,9 @@
 import { useMemo, useRef } from 'react'
 import Decimal from 'decimal.js'
-import { compute, type Loan, type LoanEvent } from '../lib/zins'
+import { compute, type Loan } from '../lib/zins'
 import { addYears, datum, daysBetween, eur, eurSigned } from '../lib/format'
 import { Chart } from './Chart'
-import { Ledger } from './Ledger'
+import { Ledger, type LedgerActions } from './Ledger'
 import { Group, Icon, IconButton, Row } from './ui'
 
 const ZERO = new Decimal(0)
@@ -23,7 +23,7 @@ interface Common {
   onInfo: () => void
 }
 
-export function LoanView({ loan, today, stichtag, setStichtag, onInfo, onEdit }: Common & { loan: Loan; onEdit?: (e: LoanEvent) => void }) {
+export function LoanView({ loan, today, stichtag, setStichtag, onInfo, actions }: Common & { loan: Loan; actions?: LedgerActions }) {
   const last = lastDate(loan)
   const until = maxDate(addYears(today, 10), stichtag, last)
   const { days, ledger } = useMemo(() => compute(loan, until), [loan, until])
@@ -43,7 +43,7 @@ export function LoanView({ loan, today, stichtag, setStichtag, onInfo, onEdit }:
       />
       <Chart days={days} today={today} stichtag={stichtag} startDate={loan.settings.startDate} />
       <div className="mt-10">
-        <Ledger entries={ledger.filter((e) => e.date <= cutoff)} today={today} onEdit={onEdit} />
+        <Ledger entries={ledger.filter((e) => e.date <= cutoff)} today={today} actions={actions} />
       </div>
     </>
   )

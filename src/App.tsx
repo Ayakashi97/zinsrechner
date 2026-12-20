@@ -9,6 +9,7 @@ import { SettingsSheet } from './components/SettingsSheet'
 import { ShareSheet } from './components/ShareSheet'
 import { InfoSheet } from './components/InfoSheet'
 import { NewLoanSheet } from './components/NewLoanSheet'
+import { StartSheet } from './components/StartSheet'
 
 export default function App() {
   // Share view only under …/shared/ (the server already checked the token before serving it).
@@ -142,7 +143,7 @@ function Login({ onDone }: { onDone: () => void }) {
   )
 }
 
-type Modal = { kind: 'booking'; event?: LoanEvent } | { kind: 'settings' } | { kind: 'share' } | { kind: 'info' } | { kind: 'new' } | null
+type Modal = { kind: 'booking'; event?: LoanEvent } | { kind: 'settings' } | { kind: 'share' } | { kind: 'info' } | { kind: 'new' } | { kind: 'start' } | null
 type View = 'all' | string // loan id
 
 function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string }) {
@@ -200,7 +201,18 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
           </button>
         </div>
       ) : current ? (
-        <LoanView loan={current} today={today} stichtag={stichtag} setStichtag={setStichtag} onInfo={() => setModal({ kind: 'info' })} onEdit={(event) => setModal({ kind: 'booking', event })} />
+        <LoanView
+          loan={current}
+          today={today}
+          stichtag={stichtag}
+          setStichtag={setStichtag}
+          onInfo={() => setModal({ kind: 'info' })}
+          actions={{
+            onEdit: (event) => setModal({ kind: 'booking', event }),
+            onDelete: (id) => updateLoan({ ...current, events: current.events.filter((e) => e.id !== id) }),
+            onEditStart: () => setModal({ kind: 'start' }),
+          }}
+        />
       ) : (
         <Overview loans={state.loans} today={today} stichtag={stichtag} setStichtag={setStichtag} onInfo={() => setModal({ kind: 'info' })} onOpen={setView} />
       )}
@@ -230,6 +242,16 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
           onAdded={setView}
           onClose={close}
           onLogout={() => logout().finally(() => location.reload())}
+        />
+      )}
+      {modal?.kind === 'start' && current && (
+        <StartSheet
+          loan={current}
+          onClose={close}
+          onSave={(settings) => {
+            updateLoan({ ...current, settings })
+            close()
+          }}
         />
       )}
       {modal?.kind === 'share' && current && <ShareSheet loan={current} publicUrl={publicUrl} setToken={(t) => updateLoan({ ...current, shareToken: t })} onClose={close} />}

@@ -1,6 +1,6 @@
 import type { Entry, LoanEvent } from '../lib/zins'
 import { datum, eur, eurSigned, pct } from '../lib/format'
-import { Group, Icon, Row } from './ui'
+import { Group, Icon, IconButton, Row } from './ui'
 
 const title = (e: Entry) =>
   ({
@@ -13,7 +13,14 @@ const title = (e: Entry) =>
     ZINSAUSZAHLUNG: 'Zinsauszahlung',
   })[e.kind]
 
-export function Ledger({ entries, today, onEdit }: { entries: Entry[]; today: string; onEdit?: (e: LoanEvent) => void }) {
+/** Without actions the list is read-only (share view). */
+export interface LedgerActions {
+  onEdit: (e: LoanEvent) => void
+  onDelete: (id: string) => void
+  onEditStart: () => void
+}
+
+export function Ledger({ entries, today, actions }: { entries: Entry[]; today: string; actions?: LedgerActions }) {
   const byYear = new Map<string, Entry[]>()
   for (const e of [...entries].reverse()) {
     const y = e.date.slice(0, 4)
@@ -28,7 +35,7 @@ export function Ledger({ entries, today, onEdit }: { entries: Entry[]; today: st
       {[...byYear].map(([year, list]) => (
         <Group key={year} title={<span className="text-body font-semibold text-ink">{year}</span>}>
           {list.map((e) => (
-            <LedgerRow key={e.key} e={e} future={e.date > today} onEdit={onEdit} />
+            <LedgerRow key={e.key} e={e} future={e.date > today} actions={actions} />
           ))}
         </Group>
       ))}
@@ -36,9 +43,9 @@ export function Ledger({ entries, today, onEdit }: { entries: Entry[]; today: st
   )
 }
 
-function LedgerRow({ e, future, onEdit }: { e: Entry; future: boolean; onEdit?: (e: LoanEvent) => void }) {
+function LedgerRow({ e, future, actions }: { e: Entry; future: boolean; actions?: LedgerActions }) {
   const auto = e.kind === 'GUTSCHRIFT' || e.kind === 'ZINSAUSZAHLUNG'
-  const editable = !!e.event && !!onEdit
+  const edit = actions && (e.event ? () => actions.onEdit(e.event!) : e.kind === 'START' ? actions.onEditStart : undefined)
   const detail =
     e.kind === 'ENDABRECHNUNG'
       ? `${eur(e.capitalPart!)} Kapital + ${eur(e.interestPart!)} Zinsen`
@@ -46,6 +53,7 @@ function LedgerRow({ e, future, onEdit }: { e: Entry; future: boolean; onEdit?: 
         ? 'Zinstopf mit der Rückzahlung abgerechnet'
         : `Tageszins danach ${eurSigned(e.dailyAfter)}/Tag`
   const meta = [datum(e.date), auto && 'automatisch', future && 'geplant', e.event?.note].filter(Boolean).join(' · ')
+  const name = `${title(e)} am ${datum(e.date)}`
 
   const body = (
     <>
@@ -55,24 +63,32 @@ function LedgerRow({ e, future, onEdit }: { e: Entry; future: boolean; onEdit?: 
           <span className="truncate">{title(e)}</span>
         </div>
         <div className="truncate text-sub text-ink2">{meta}</div>
-        <div className="num text-foot text-ink2">{detail}</div>
+        <div className="num truncate text-foot text-ink2">{detail}</div>
         {e.warning && <div className="text-foot text-danger">{e.warning}</div>}
       </div>
       <div className={`num shrink-0 text-right ${e.amount.gt(0) ? 'text-plus' : ''} ${future ? 'opacity-60' : ''}`}>
         {e.kind === 'ZINSAENDERUNG' ? '' : eurSigned(e.amount)}
       </div>
-      {editable && <Icon name="chevron" className="size-4 shrink-0 text-ink2 opacity-60" />}
     </>
   )
 
   return (
-    <Row className="py-0! pr-0!">
-      {editable ? (
-        <button type="button" onClick={() => onEdit?.(e.event!)} className="flex w-full items-center gap-3 py-2.5 pr-4 text-left active:bg-fill" aria-label={`${title(e)} am ${datum(e.date)} bearbeiten`}>
+    <Row className="gap-0! py-0! pr-1!">
+      {edit ? (
+        <button type="button" onClick={edit} className="flex flex-1 items-center gap-3 py-2.5 pr-1 text-left" aria-label={`${name} bearbeiten`}>
           {body}
         </button>
       ) : (
-        <div className="flex w-full items-center gap-3 py-2.5 pr-4">{body}</div>
+        <div className="flex flex-1 items-center gap-3 py-2.5 pr-3">{body}</div>
+      )}
+      {edit && <IconButton icon="pencil" label={`${name} bearbeiten`} onClick={edit} />}
+      {actions && e.event && (
+        <IconButton
+          icon="trash"
+          label={`${name} löschen`}
+          danger
+          onClick={() => confirm(`${title(e)} vom ${datum(e.date)} löschen? Das lässt sich nicht rückgängig machen.`) && actions.onDelete(e.event!.id)}
+        />
       )}
     </Row>
   )

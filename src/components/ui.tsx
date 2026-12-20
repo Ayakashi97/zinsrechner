@@ -42,6 +42,7 @@ export function IconButton({
   label,
   onClick,
   variant = 'plain',
+  danger,
   disabled,
   className = '',
 }: {
@@ -49,10 +50,11 @@ export function IconButton({
   label: string
   onClick?: () => void
   variant?: 'plain' | 'filled' | 'tinted'
+  danger?: boolean
   disabled?: boolean
   className?: string
 }) {
-  const look = { plain: 'text-accent', filled: 'bg-accent text-white', tinted: 'bg-fill text-accent' }[variant]
+  const look = danger ? 'text-danger' : { plain: 'text-accent', filled: 'bg-accent text-white', tinted: 'bg-fill text-accent' }[variant]
   return (
     <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled} className={`grid size-11 shrink-0 place-items-center rounded-full disabled:opacity-35 ${className}`}>
       <span className={`grid size-9 place-items-center rounded-full ${look}`}>
@@ -145,6 +147,8 @@ const paths = {
   back: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   copy: 'M9 9h10v12H9zM5 15V3h10',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  pencil: 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
   unlink: 'M9 17H7a5 5 0 0 1 0-10h2M15 7h2a5 5 0 0 1 4 8M8 12h3M3 3l18 18',
 }
 export type IconName = keyof typeof paths
