@@ -25,11 +25,14 @@ interface Common {
 
 export function LoanView({ loan, today, stichtag, setStichtag, onInfo, actions }: Common & { loan: Loan; actions?: LedgerActions }) {
   const last = lastDate(loan)
-  const until = maxDate(addYears(today, 10), stichtag, last)
+  const until = maxDate(addYears(today, 10), addYears(stichtag, 1), last)
   const { days, ledger } = useMemo(() => compute(loan, until), [loan, until])
   const idx = daysBetween(loan.settings.startDate, stichtag)
   const day = idx >= 0 ? days[idx] : undefined
   const cutoff = maxDate(today, last, stichtag)
+  const credits = useMemo(() => ledger.filter((e) => e.kind === 'GUTSCHRIFT').map((e) => ({ date: e.date, amount: e.amount.toNumber() })), [ledger])
+  const nextJan1 = `${+stichtag.slice(0, 4) + 1}-01-01`
+  const next = day && credits.find((c) => c.date === nextJan1)
 
   return (
     <>
@@ -41,7 +44,8 @@ export function LoanView({ loan, today, stichtag, setStichtag, onInfo, actions }
         daily={day?.daily ?? ZERO}
         caption={day ? 'Gesamtwert' : `Vor dem Start am ${datum(loan.settings.startDate)}`}
       />
-      <Chart days={days} today={today} stichtag={stichtag} startDate={loan.settings.startDate} />
+      {next && day && <NextCredit date={next.date} amount={next.amount} pot={day.pot.toNumber()} daysLeft={daysBetween(stichtag, next.date)} />}
+      <Chart days={days} credits={credits} today={today} stichtag={stichtag} startDate={loan.settings.startDate} />
       <div className="mt-10">
         <Ledger entries={ledger.filter((e) => e.date <= cutoff)} today={today} actions={actions} />
       </div>
@@ -100,6 +104,30 @@ function Hero({
         <Figure label="Zinstopf" value={eur(pot)} />
         <Figure label="Tageszins" value={`${eurSigned(daily)}/Tag`} plus />
       </dl>
+    </section>
+  )
+}
+
+/** When the pot is credited next, how much, and how full it already is. */
+function NextCredit({ date, amount, pot, daysLeft }: { date: string; amount: number; pot: number; daysLeft: number }) {
+  const pct = Math.min(100, Math.max(0, (pot / amount) * 100))
+  return (
+    <section aria-label="Nächste Zinsgutschrift" className="mb-4 rounded-xl bg-surface px-4 py-3.5 sm:px-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <div>
+          <p className="text-foot text-ink2">Nächste Zinsgutschrift</p>
+          <p className="num font-semibold">{datum(date)}</p>
+        </div>
+        <p className="num text-right text-body font-semibold text-plus">
+          <span className="sr-only">voraussichtlich </span>≈ {eurSigned(amount)}
+        </p>
+      </div>
+      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-fill" role="progressbar" aria-label="Zinstopf" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+        <div className="h-full rounded-full bg-plus" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="num mt-2 text-foot text-ink2">
+        Im Zinstopf {eur(pot)} · {daysLeft === 1 ? 'morgen' : `noch ${daysLeft} Tage`}
+      </p>
     </section>
   )
 }
