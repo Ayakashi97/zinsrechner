@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Loan, LoanEvent } from './lib/zins'
+import { heute } from './lib/format'
+import { load, loadShare, login, logout, save, type AppState, type LoadResult } from './lib/storage'
+import { Icon, IconButton } from './components/ui'
+import { LoanView, Overview, dayAt } from './components/LoanView'
+import { BookingSheet } from './components/BookingSheet'
+import { SettingsSheet } from './components/SettingsSheet'
+import { ShareSheet } from './components/ShareSheet'
+import { InfoSheet } from './components/InfoSheet'
+import { NewLoanSheet } from './components/NewLoanSheet'
+
+export default function App() {
+  const token = new URLSearchParams(location.search).get('s')
+  return token ? <ShareView token={token} /> : <Admin />
+}
+
+function Shell({ left, right, children }: { left: ReactNode; right?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="min-h-dvh pb-16">
+      <header className="sticky top-0 z-20 border-b border-sep bg-bar backdrop-blur-xl backdrop-saturate-150">
+        <div className="mx-auto flex h-14 max-w-[880px] items-center gap-1 px-2 sm:px-4">
+          <div className="flex flex-1 items-center pl-2">{left}</div>
+          {right}
+        </div>
+      </header>
+      <main className="mx-auto max-w-[880px] px-4 sm:px-6">{children}</main>
+    </div>
+  )
+}
+
+const Center = ({ children }: { children: ReactNode }) => <div className="grid min-h-dvh place-items-center p-6 text-center text-sub text-ink2">{children}</div>
+
+/* ---------- read-only view behind a share link ---------- */
+
+function ShareView({ token }: { token: string }) {
+  const today = heute()
+  const [loan, setLoan] = useState<Loan | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [stichtag, setStichtag] = useState(today)
+  const [info, setInfo] = useState(false)
+  useEffect(() => {
+    loadShare(token).then(setLoan, (e: Error) => setError(e.message))
+  }, [token])
+
+  if (error) return <Center>{error}</Center>
+  if (!loan) return <Center>Wird geladen …</Center>
+  const day = dayAt(loan, stichtag)
+  return (
+    <Shell
+      left={
+        <div>
+          <h1 className="text-body leading-tight font-semibold">{loan.name}</h1>
+          <p className="text-foot text-ink2">Darlehen · nur Ansicht</p>
+        </div>
+      }
+    >
+      <LoanView loan={loan} today={today} stichtag={stichtag} setStichtag={setStichtag} onInfo={() => setInfo(true)} />
+      {info && <InfoSheet capital={day?.capital} rate={day?.rate} year={+stichtag.slice(0, 4)} onClose={() => setInfo(false)} />}
+    </Shell>
+  )
+}
+
+/* ---------- admin ---------- */
+
+function Admin() {
+  const [res, setRes] = useState<LoadResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const reload = () => load().then(setRes, (e: Error) => setError(e.message))
+  useEffect(() => {
+    reload()
+  }, [])
+
+  if (error) return <Center>{error}</Center>
+  if (!res) return <Center>Wird geladen …</Center>
+  if (res.status === 'nopassword')
+    return <Center>Es ist noch kein Admin-Passwort gesetzt. Bitte in der Add-on-Konfiguration „password“ eintragen (lokal: ADMIN_PASSWORD) und neu starten.</Center>
+  if (res.status === 'login') return <Login onDone={reload} />
+  return <AdminApp initial={res.state} publicUrl={res.publicUrl} />
+}
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [pw, setPw] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    if (!pw || busy) return
+    setBusy(true)
+    const err = await login(pw).catch(() => 'Server nicht erreichbar.')
+    setBusy(false)
+    if (err) setError(err)
+    else onDone()
+  }
+  return (
+    <div className="grid min-h-dvh place-items-center p-6">
+      <form
+        className="w-full max-w-xs text-center"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <img src="./favicon.svg" alt="" className="mx-auto size-16 rounded-[14px]" />
+        <h1 className="mt-4 text-title font-semibold">Zinsrechner</h1>
+        <div className="mt-6 flex items-center rounded-xl bg-surface py-1 pr-1 pl-4">
+          <label htmlFor="pw" className="sr-only">
+            Passwort
+          </label>
+          <input id="pw" type="password" autoFocus autoComplete="current-password" placeholder="Passwort" value={pw} onChange={(e) => setPw(e.target.value)} className="min-h-11 flex-1 bg-transparent outline-none" />
+          <button type="submit" aria-label="Anmelden" title="Anmelden" disabled={!pw || busy} className="grid size-9 place-items-center rounded-full bg-accent text-white disabled:opacity-35">
+            <Icon name="arrow" className="size-5" />
+          </button>
+        </div>
+        <p role="alert" className="mt-3 min-h-5 text-foot text-danger">
+          {error}
+        </p>
+      </form>
+    </div>
+  )
+}
+
+type Modal = { kind: 'booking'; event?: LoanEvent } | { kind: 'settings' } | { kind: 'share' } | { kind: 'info' } | { kind: 'new' } | null
+type View = 'all' | string // loan id
+
+function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string }) {
+  const today = heute()
+  const [state, setState] = useState(initial)
+  const [view, setView] = useState<View>(initial.loans.length === 1 ? initial.loans[0].id : 'all')
+  const [stichtag, setStichtag] = useState(today)
+  const [modal, setModal] = useState<Modal>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  // Every change is a discrete commit (✓ or leaving a field), so save it right away; skip the initial render.
+  const first = useRef(true)
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    save(state).then(
+      () => setSaveError(null),
+      (e: Error) => setSaveError(e.message),
+    )
+  }, [state])
+
+  const loan = state.loans.find((l) => l.id === view)
+  const shown: View = loan ? loan.id : state.loans.length === 1 ? state.loans[0].id : 'all'
+  const current = loan ?? (shown !== 'all' ? state.loans[0] : undefined)
+  const close = () => setModal(null)
+  const updateLoan = (l: Loan) => setState((s) => ({ loans: s.loans.map((x) => (x.id === l.id ? l : x)) }))
+  const day = current ? dayAt(current, stichtag) : undefined
+
+  return (
+    <Shell
+      left={<LoanSwitcher loans={state.loans} value={shown} onChange={setView} onNew={() => setModal({ kind: 'new' })} />}
+      right={
+        <>
+          {current && <IconButton icon="share" label="Teilen" onClick={() => setModal({ kind: 'share' })} />}
+          <IconButton icon="gear" label="Einstellungen" onClick={() => setModal({ kind: 'settings' })} />
+          {current && <IconButton icon="plus" label="Neue Buchung" variant="filled" onClick={() => setModal({ kind: 'booking' })} />}
+        </>
+      }
+    >
+      {saveError && (
+        <p role="alert" className="mt-4 rounded-xl bg-surface px-4 py-3 text-sub text-danger">
+          {saveError}
+        </p>
+      )}
+
+      {state.loans.length === 0 ? (
+        <div className="mx-auto max-w-sm pt-24 text-center">
+          <h2 className="text-large leading-tight font-bold">Noch kein Darlehen</h2>
+          <p className="mt-2 text-sub text-ink2">Lege für jede Person, der du Geld geliehen hast, ein eigenes Darlehen an.</p>
+          <button type="button" onClick={() => setModal({ kind: 'new' })} className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-6 font-semibold text-white">
+            <Icon name="plus" className="size-5" />
+            Darlehen anlegen
+          </button>
+        </div>
+      ) : current ? (
+        <LoanView loan={current} today={today} stichtag={stichtag} setStichtag={setStichtag} onInfo={() => setModal({ kind: 'info' })} onEdit={(event) => setModal({ kind: 'booking', event })} />
+      ) : (
+        <Overview loans={state.loans} today={today} stichtag={stichtag} setStichtag={setStichtag} onInfo={() => setModal({ kind: 'info' })} onOpen={setView} />
+      )}
+
+      {modal?.kind === 'booking' && current && (
+        <BookingSheet
+          key={modal.event?.id ?? 'neu'}
+          event={modal.event}
+          state={current}
+          today={today}
+          onClose={close}
+          onSave={(ev) => {
+            updateLoan({ ...current, events: current.events.some((e) => e.id === ev.id) ? current.events.map((e) => (e.id === ev.id ? ev : e)) : [...current.events, ev] })
+            close()
+          }}
+          onDelete={(id) => {
+            updateLoan({ ...current, events: current.events.filter((e) => e.id !== id) })
+            close()
+          }}
+        />
+      )}
+      {modal?.kind === 'settings' && (
+        <SettingsSheet
+          loan={current}
+          state={state}
+          setState={setState}
+          onAdded={setView}
+          onClose={close}
+          onLogout={() => logout().finally(() => location.reload())}
+        />
+      )}
+      {modal?.kind === 'share' && current && <ShareSheet loan={current} publicUrl={publicUrl} setToken={(t) => updateLoan({ ...current, shareToken: t })} onClose={close} />}
+      {modal?.kind === 'info' && <InfoSheet capital={day?.capital} rate={day?.rate} year={+stichtag.slice(0, 4)} onClose={close} />}
+      {modal?.kind === 'new' && (
+        <NewLoanSheet
+          today={today}
+          onClose={close}
+          onCreate={(l) => {
+            setState((s) => ({ loans: [...s.loans, l] }))
+            setView(l.id)
+            close()
+          }}
+        />
+      )}
+    </Shell>
+  )
+}
+
+/** Pill with the current loan's name; a native <select> on top gives the system picker. */
+function LoanSwitcher({ loans, value, onChange, onNew }: { loans: Loan[]; value: View; onChange: (v: View) => void; onNew: () => void }) {
+  if (loans.length === 0) return <h1 className="text-body font-semibold">Zinsrechner</h1>
+  const label = value === 'all' ? 'Alle Darlehen' : (loans.find((l) => l.id === value)?.name ?? '')
+  return (
+    <span className="relative inline-flex">
+      <span aria-hidden className="flex min-h-9 max-w-[52vw] items-center gap-1 rounded-full bg-fill px-3.5 font-semibold sm:max-w-xs">
+        <span className="truncate">{label}</span>
+        <Icon name="down" className="size-4 shrink-0 text-ink2" />
+      </span>
+      <select
+        aria-label="Darlehen wählen"
+        value={value}
+        onChange={(e) => (e.target.value === '__new' ? onNew() : onChange(e.target.value))}
+        className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+      >
+        {loans.length > 1 && <option value="all">Alle Darlehen</option>}
+        {loans.map((l) => (
+          <option key={l.id} value={l.id}>
+            {l.name}
+          </option>
+        ))}
+        <option value="__new">Neues Darlehen …</option>
+      </select>
+    </span>
+  )
+}

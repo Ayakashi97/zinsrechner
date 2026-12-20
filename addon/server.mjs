@@ -1,0 +1,179 @@
+// Zinsrechner server: serves dist/, stores state in $DATA_DIR/state.json, one admin password,
+// read-only share links per loan. No dependencies.
+import { createServer } from 'node:http'
+import { readFile, writeFile, rename, mkdir } from 'node:fs/promises'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto'
+import { join, normalize, extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'dist')
+const DATA_DIR = process.env.DATA_DIR ?? './data'
+const FILE = join(DATA_DIR, 'state.json')
+const PORT = +(process.env.PORT ?? 8099)
+const MAX_BODY = 1024 * 1024
+const SESSION_DAYS = 30
+
+// Home Assistant writes the add-on options to /data/options.json; env vars win for local use.
+let options = {}
+try {
+  options = JSON.parse(readFileSync(join(DATA_DIR, 'options.json'), 'utf8'))
+} catch {}
+const PASSWORD = process.env.ADMIN_PASSWORD ?? options.password ?? ''
+const PUBLIC_URL = (process.env.PUBLIC_URL ?? options.public_url ?? '').trim().replace(/\/+$/, '')
+
+mkdirSync(DATA_DIR, { recursive: true })
+let secret
+try {
+  secret = readFileSync(join(DATA_DIR, 'secret'), 'utf8').trim()
+} catch {
+  secret = randomBytes(32).toString('hex')
+  writeFileSync(join(DATA_DIR, 'secret'), secret, { mode: 0o600 })
+}
+// Signing key includes the password, so changing it signs everyone out.
+const KEY = createHmac('sha256', secret).update(PASSWORD).digest()
+
+const sha = (s) => createHash('sha256').update(String(s)).digest()
+const sign = (exp) => createHmac('sha256', KEY).update(String(exp)).digest('base64url')
+const makeSession = () => {
+  const exp = Date.now() + SESSION_DAYS * 86400000
+  return `${exp}.${sign(exp)}`
+}
+const validSession = (req) => {
+  const m = /(?:^|;\s*)zr_session=([^;]+)/.exec(req.headers.cookie ?? '')
+  if (!m || !PASSWORD) return false
+  const [exp, sig] = m[1].split('.')
+  if (!exp || !sig || +exp < Date.now()) return false
+  const want = Buffer.from(sign(exp))
+  const got = Buffer.from(sig)
+  return got.length === want.length && timingSafeEqual(got, want)
+}
+const isHttps = (req) => req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https'
+const cookie = (req, value, maxAge) =>
+  `zr_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${isHttps(req) ? '; Secure' : ''}`
+
+// Login throttle: at most 10 failures per 15 minutes, globally (behind a tunnel all IPs look the same).
+// shortcut: anyone with the URL can keep the admin locked out by failing on purpose; upgrade to per-IP limits (CF-Connecting-IP) if that ever happens.
+let failures = []
+const throttled = () => {
+  failures = failures.filter((t) => t > Date.now() - 15 * 60000)
+  return failures.length >= 10
+}
+
+const SEC_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'content-security-policy': "frame-ancestors 'self'",
+}
+const json = (res, code, body, extra = {}) => {
+  res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...SEC_HEADERS, ...extra })
+  res.end(JSON.stringify(body))
+}
+async function readBody(req) {
+  if (!req.headers['content-type']?.includes('application/json')) throw Object.assign(new Error('JSON erwartet'), { code: 415 })
+  let size = 0
+  const chunks = []
+  for await (const c of req) {
+    size += c.length
+    if (size > MAX_BODY) throw Object.assign(new Error('zu groß'), { code: 413 })
+    chunks.push(c)
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw Object.assign(new Error('kein gültiges JSON'), { code: 400 })
+  }
+}
+let writeQueue = Promise.resolve()
+async function readState() {
+  try {
+    return JSON.parse(await readFile(FILE, 'utf8'))
+  } catch (e) {
+    if (e.code === 'ENOENT') return null
+    throw e
+  }
+}
+
+async function api(req, res, path, url) {
+  if (path === '/api/login' && req.method === 'POST') {
+    if (!PASSWORD) return json(res, 503, { error: 'nopassword' })
+    if (throttled()) return json(res, 429, { error: 'Zu viele Versuche. Bitte in 15 Minuten erneut versuchen.' })
+    // Count the attempt before any await, so parallel requests can't all slip past the check.
+    const attempt = Date.now() + Math.random()
+    failures.push(attempt)
+    const { password } = await readBody(req)
+    if (typeof password === 'string' && timingSafeEqual(sha(password), sha(PASSWORD))) {
+      failures = []
+      return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, makeSession(), SESSION_DAYS * 86400) })
+    }
+    await new Promise((r) => setTimeout(r, 500))
+    return json(res, 401, { error: 'Falsches Passwort.' })
+  }
+
+  if (path === '/api/logout' && req.method === 'POST') return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, '', 0) })
+
+  if (path === '/api/share' && req.method === 'GET') {
+    const t = url.searchParams.get('t') ?? ''
+    const state = /^[A-Za-z0-9_-]{16,64}$/.test(t) ? await readState() : null
+    const loan = state?.loans?.find((l) => l.shareToken === t)
+    if (!loan) return json(res, 404, { error: 'Dieser Link ist nicht (mehr) gültig.' })
+    // Read-only view: one loan, no notes, no token.
+    const { name, settings, events } = loan
+    return json(res, 200, { loan: { id: 'share', name, settings, events: events.map(({ note: _n, ...e }) => e) } })
+  }
+
+  if (path === '/api/state') {
+    if (!PASSWORD) return json(res, 503, { error: 'nopassword' })
+    if (!validSession(req)) return json(res, 401, { error: 'login' })
+    if (req.method === 'GET') return json(res, 200, { state: await readState(), publicUrl: PUBLIC_URL })
+    if (req.method === 'PUT') {
+      const body = await readBody(req)
+      if (!body || typeof body !== 'object' || !body.state || !Array.isArray(body.state.loans)) return json(res, 400, { error: 'erwartet { state: { loans } }' })
+      // Writes run one after another (overlapping saves would interleave in the tmp file),
+      // and atomically, so a power cut never leaves a half-written state.json.
+      const run = writeQueue.then(async () => {
+        await mkdir(DATA_DIR, { recursive: true })
+        await writeFile(`${FILE}.tmp`, JSON.stringify(body.state, null, 2))
+        await rename(`${FILE}.tmp`, FILE)
+      })
+      writeQueue = run.catch(() => {})
+      await run
+      return json(res, 200, { ok: true })
+    }
+  }
+  json(res, 404, { error: 'unbekannt' })
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' }
+async function serveStatic(req, res, path) {
+  const rel = normalize(path === '/' ? '/index.html' : path)
+  const file = join(ROOT, rel)
+  if (!file.startsWith(ROOT + '/')) return json(res, 403, { error: 'verboten' })
+  try {
+    const data = await readFile(file)
+    const hashed = rel.startsWith('/assets/')
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', ...SEC_HEADERS })
+    res.end(data)
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', ...SEC_HEADERS })
+    res.end('Nicht gefunden')
+  }
+}
+
+createServer((req, res) => {
+  let url, path
+  try {
+    url = new URL(req.url, 'http://x')
+    path = decodeURIComponent(url.pathname)
+  } catch {
+    return json(res, 400, { error: 'ungültige Adresse' })
+  }
+  ;(path.startsWith('/api/') ? api(req, res, path, url) : serveStatic(req, res, path)).catch((e) => {
+    const known = typeof e.code === 'number'
+    if (!known) console.error(e)
+    if (!res.headersSent) json(res, known ? e.code : 500, { error: known ? e.message : 'Serverfehler' })
+  })
+}).listen(PORT, () => {
+  console.log(`Zinsrechner läuft auf http://localhost:${PORT} (Daten: ${FILE})`)
+  if (!PASSWORD) console.warn('WARNUNG: Kein Admin-Passwort gesetzt (ADMIN_PASSWORD bzw. Add-on-Option "password"). Die App bleibt gesperrt.')
+})

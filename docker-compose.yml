@@ -1,0 +1,12 @@
+# Only for Home Assistant "Container"/"Core" installs or any other Docker host (not needed for the add-on).
+services:
+  zinsrechner:
+    build: ./addon
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./data:/data
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD setzen}
+      PUBLIC_URL: ${PUBLIC_URL:-}
