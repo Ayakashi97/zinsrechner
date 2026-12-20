@@ -122,7 +122,7 @@ export function Chart({ days, today, stichtag, startDate }: { days: Day[]; today
               axisLine={false}
               tickLine={false}
               ticks={yt}
-              width={64}
+              width={Math.max(56, axisEur(yt[3]).length * 8 + 8)}
               domain={[0, yt[3]]}
             />
             <Tooltip content={<Tip />} cursor={{ stroke: 'var(--c-ink2)', strokeWidth: 1 }} isAnimationActive={false} />
