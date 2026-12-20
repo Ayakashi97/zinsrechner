@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Loan, LoanEvent } from './lib/zins'
 import { heute } from './lib/format'
-import { load, loadShare, login, logout, save, type AppState, type LoadResult } from './lib/storage'
+import { load, loadShare, login, logout, parseLoan, save, type AppState, type LoadResult } from './lib/storage'
 import { Icon, IconButton } from './components/ui'
 import { LoanView, Overview, dayAt } from './components/LoanView'
 import { BookingSheet } from './components/BookingSheet'
@@ -41,6 +41,16 @@ function ShareView({ token }: { token: string }) {
   const [stichtag, setStichtag] = useState(today)
   const [info, setInfo] = useState(false)
   useEffect(() => {
+    // The server inlines the loan into the page; fetch it only if it is missing (e.g. in dev).
+    const embedded = document.getElementById('share-data')?.textContent
+    if (embedded) {
+      try {
+        setLoan(parseLoan(JSON.parse(embedded), 'Darlehen'))
+      } catch (e) {
+        setError((e as Error).message)
+      }
+      return
+    }
     loadShare(token).then(setLoan, (e: Error) => setError(e.message))
   }, [token])
 

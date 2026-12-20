@@ -89,6 +89,35 @@ async function readBody(req) {
   }
 }
 let writeQueue = Promise.resolve()
+/** Read-only view of a loan: no notes, no token. */
+const publicLoan = ({ name, settings, events }) => ({ id: 'share', name, settings, events: events.map(({ note: _n, ...e }) => e) })
+
+/**
+ * The whole share page in one response: JS, CSS, icon and the loan data inlined, so it works
+ * even when a proxy in front only lets the exact /shared/ path through.
+ */
+async function sharePage(res, loan) {
+  const read = (rel) => readFile(join(ROOT, rel), 'utf8')
+  let html = await read('index.html')
+  const js = /<script[^>]*src="\.\/([^"]+)"[^>]*><\/script>/.exec(html)
+  const css = /<link rel="stylesheet"[^>]*href="\.\/([^"]+)"[^>]*>/.exec(html)
+  // Function replacers: the bundle contains "$" sequences that a string replacement would expand.
+  if (js) {
+    const code = (await read(js[1])).replace(/<\/script/gi, '<\\/script')
+    html = html.replace(js[0], () => `<script type="module">${code}</script>`)
+  }
+  if (css) {
+    const style = await read(css[1])
+    html = html.replace(css[0], () => `<style>${style}</style>`)
+  }
+  const icon = Buffer.from(await read('favicon.svg')).toString('base64')
+  html = html.replace('href="./favicon.svg"', () => `href="data:image/svg+xml;base64,${icon}"`)
+  const data = JSON.stringify(publicLoan(loan)).replace(/</g, '\\u003c')
+  html = html.replace('</head>', () => `<script id="share-data" type="application/json">${data}</script></head>`)
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS })
+  res.end(html)
+}
+
 /** The loan behind a share token, or null. */
 async function findShared(t) {
   if (typeof t !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(t)) return null
@@ -124,9 +153,7 @@ async function api(req, res, path, url) {
   if (path === '/api/share' && req.method === 'GET') {
     const loan = await findShared(url.searchParams.get('t'))
     if (!loan) return json(res, 404, { error: 'Dieser Link ist nicht (mehr) gültig.' })
-    // Read-only view: one loan, no notes, no token.
-    const { name, settings, events } = loan
-    return json(res, 200, { loan: { id: 'share', name, settings, events: events.map(({ note: _n, ...e }) => e) } })
+    return json(res, 200, { loan: publicLoan(loan) })
   }
 
   if (path === '/api/state') {
@@ -207,7 +234,10 @@ async function shared(req, res, rest, url) {
     res.writeHead(301, { location: `shared/${url.search}`, ...SEC_HEADERS })
     return res.end()
   }
-  if (rest === '/') return (await findShared(url.searchParams.get('s'))) ? serveStatic(req, res, '/') : notFound(res, 'link')
+  if (rest === '/') {
+    const loan = await findShared(url.searchParams.get('s'))
+    return loan ? sharePage(res, loan) : notFound(res, 'link')
+  }
   if (rest === '/api/share') return api(req, res, rest, url)
   if (rest === '/favicon.svg' || /^\/assets\/[\w.-]+$/.test(rest)) return serveStatic(req, res, rest)
   notFound(res, 'link')

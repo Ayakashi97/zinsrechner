@@ -17,7 +17,7 @@ const fail = (msg: string): never => {
   throw new Error(`Ungültige Daten: ${msg}`)
 }
 
-function parseLoan(raw: unknown, where: string): Loan {
+export function parseLoan(raw: unknown, where: string): Loan {
   if (!raw || typeof raw !== 'object') fail(where)
   const { id, name, shareToken, settings: s, events } = raw as Record<string, unknown>
   if (typeof id !== 'string' || !id) fail(`${where}: ID`)
