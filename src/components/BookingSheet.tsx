@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { compute, type EventType, type Loan, type LoanEvent } from '../lib/zins'
 import { randomId } from '../lib/storage'
 import { datum, eur, eurSigned, num2, parseBetrag, pct } from '../lib/format'
-import { Group, Row, Segmented, Sheet } from './ui'
+import { Group, Row, Segmented, Sheet, useConfirm } from './ui'
+
+const TYPE_NAMES: Record<EventType, string> = { AUFSTOCKUNG: 'Die Aufstockung', RUECKZAHLUNG: 'Die Rückzahlung', ZINSAENDERUNG: 'Die Zinsänderung', ENDABRECHNUNG: 'Die Endabrechnung' }
 
 const TYPES: { value: EventType; label: string }[] = [
   { value: 'AUFSTOCKUNG', label: 'Aufstockung' },
@@ -30,7 +32,7 @@ export function BookingSheet({
   const [date, setDate] = useState(event?.date ?? (today < state.settings.startDate ? state.settings.startDate : today))
   const [value, setValue] = useState(event?.amount ? num2(event.amount) : event?.rate ? num2(event.rate) : '')
   const [note, setNote] = useState(event?.note ?? '')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDialog, ask] = useConfirm()
   const [newId] = useState(() => randomId())
 
   const isRate = type === 'ZINSAENDERUNG'
@@ -160,25 +162,22 @@ export function BookingSheet({
         {event && (
           <div className="mt-6">
             <Group>
-              {confirmDelete ? (
-                <Row className="justify-between">
-                  <button type="button" onClick={() => onDelete(event.id)} className="min-h-11 font-semibold text-danger">
-                    Endgültig löschen
-                  </button>
-                  <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-11 text-accent">
-                    Behalten
-                  </button>
-                </Row>
-              ) : (
-                <Row>
-                  <button type="button" onClick={() => setConfirmDelete(true)} className="min-h-11 w-full text-center text-danger">
-                    Buchung löschen
-                  </button>
-                </Row>
-              )}
+              <Row>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await ask({ title: 'Buchung löschen?', message: `${TYPE_NAMES[event.type]} vom ${datum(event.date)} wird gelöscht. Die Zinsen werden neu berechnet.`, confirmLabel: 'Löschen', danger: true })
+                    if (ok) onDelete(event.id)
+                  }}
+                  className="min-h-11 w-full text-center text-danger"
+                >
+                  Buchung löschen
+                </button>
+              </Row>
             </Group>
           </div>
         )}
+        {confirmDialog}
         <button type="submit" hidden />
       </form>
     </Sheet>

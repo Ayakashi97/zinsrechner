@@ -1,6 +1,6 @@
 import type { Entry, LoanEvent } from '../lib/zins'
 import { datum, eur, eurSigned, pct } from '../lib/format'
-import { Group, Icon, IconButton, Row } from './ui'
+import { Group, Icon, IconButton, Row, useConfirm, type ConfirmOptions } from './ui'
 
 const title = (e: Entry) =>
   ({
@@ -21,6 +21,7 @@ export interface LedgerActions {
 }
 
 export function Ledger({ entries, today, actions }: { entries: Entry[]; today: string; actions?: LedgerActions }) {
+  const [confirmDialog, ask] = useConfirm()
   const byYear = new Map<string, Entry[]>()
   for (const e of [...entries].reverse()) {
     const y = e.date.slice(0, 4)
@@ -35,15 +36,16 @@ export function Ledger({ entries, today, actions }: { entries: Entry[]; today: s
       {[...byYear].map(([year, list]) => (
         <Group key={year} title={<span className="text-body font-semibold text-ink">{year}</span>}>
           {list.map((e) => (
-            <LedgerRow key={e.key} e={e} future={e.date > today} actions={actions} />
+            <LedgerRow key={e.key} e={e} future={e.date > today} actions={actions} ask={ask} />
           ))}
         </Group>
       ))}
+      {confirmDialog}
     </section>
   )
 }
 
-function LedgerRow({ e, future, actions }: { e: Entry; future: boolean; actions?: LedgerActions }) {
+function LedgerRow({ e, future, actions, ask }: { e: Entry; future: boolean; actions?: LedgerActions; ask: (o: ConfirmOptions) => Promise<boolean> }) {
   const auto = e.kind === 'GUTSCHRIFT' || e.kind === 'ZINSAUSZAHLUNG'
   const edit = actions && (e.event ? () => actions.onEdit(e.event!) : e.kind === 'START' ? actions.onEditStart : undefined)
   const detail =
@@ -87,7 +89,10 @@ function LedgerRow({ e, future, actions }: { e: Entry; future: boolean; actions?
           icon="trash"
           label={`${name} löschen`}
           danger
-          onClick={() => confirm(`${title(e)} vom ${datum(e.date)} löschen? Das lässt sich nicht rückgängig machen.`) && actions.onDelete(e.event!.id)}
+          onClick={async () => {
+            const ok = await ask({ title: `${title(e)} löschen?`, message: `Die Buchung vom ${datum(e.date)} wird gelöscht. Die Zinsen werden neu berechnet.`, confirmLabel: 'Löschen', danger: true })
+            if (ok) actions.onDelete(e.event!.id)
+          }}
         />
       )}
     </Row>

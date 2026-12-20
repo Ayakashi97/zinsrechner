@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { sampleLoan, type Loan } from '../lib/zins'
 import { heute, isISODate, num2, parseBetrag } from '../lib/format'
 import { parseState, randomId, type AppState } from '../lib/storage'
-import { Group, Row, Sheet } from './ui'
+import { Group, Row, Sheet, useConfirm } from './ui'
 
 /** Text field that shows a German formatted number and commits on blur. */
 function DecimalField({ id, value, onCommit, suffix }: { id: string; value: string; onCommit: (v: string) => void; suffix: string }) {
@@ -48,7 +48,7 @@ export function SettingsSheet({
 }) {
   const file = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDialog, ask] = useConfirm()
   const [name, setName] = useState(loan?.name ?? '')
 
   const update = (patch: Partial<Loan>) => loan && setState({ loans: state.loans.map((l) => (l.id === loan.id ? { ...l, ...patch } : l)) })
@@ -65,7 +65,8 @@ export function SettingsSheet({
     try {
       const next = parseState(JSON.parse(await f.text()))
       const n = next.loans.length
-      if (!confirm(`Backup mit ${n} Guthaben laden? Alle aktuellen Daten werden dabei ersetzt.`)) return
+      const ok = await ask({ title: 'Backup laden?', message: `Das Backup enthält ${n} Guthaben. Alle aktuellen Daten werden dabei ersetzt.`, confirmLabel: 'Ersetzen', danger: true })
+      if (!ok) return
       setState(next)
       onClose()
     } catch (e) {
@@ -124,29 +125,20 @@ export function SettingsSheet({
             </Row>
           </Group>
           <Group>
-            {confirmDelete ? (
-              <Row className="justify-between">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setState({ loans: state.loans.filter((l) => l.id !== loan.id) })
-                    onClose()
-                  }}
-                  className="min-h-6 font-semibold text-danger"
-                >
-                  „{loan.name}“ endgültig löschen
-                </button>
-                <button type="button" onClick={() => setConfirmDelete(false)} className="min-h-6 text-accent">
-                  Behalten
-                </button>
-              </Row>
-            ) : (
-              <Row>
-                <button type="button" onClick={() => setConfirmDelete(true)} className="min-h-6 text-danger">
-                  Guthaben löschen …
-                </button>
-              </Row>
-            )}
+            <Row>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await ask({ title: `„${loan.name}“ löschen?`, message: 'Das Guthaben mit allen Buchungen wird gelöscht, ein Teilen-Link funktioniert dann nicht mehr. Das lässt sich nicht rückgängig machen.', confirmLabel: 'Löschen', danger: true })
+                  if (!ok) return
+                  setState({ loans: state.loans.filter((l) => l.id !== loan.id) })
+                  onClose()
+                }}
+                className="min-h-6 text-danger"
+              >
+                Guthaben löschen …
+              </button>
+            </Row>
           </Group>
         </>
       )}
@@ -201,6 +193,7 @@ export function SettingsSheet({
           </button>
         </Row>
       </Group>
+      {confirmDialog}
     </Sheet>
   )
 }

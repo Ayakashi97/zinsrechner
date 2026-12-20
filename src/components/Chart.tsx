@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { Day } from '../lib/zins'
-import { addYears, datum, eur } from '../lib/format'
+import { addDays, addYears, datum, eur } from '../lib/format'
 import { Segmented } from './ui'
 
-type Range = 'verlauf' | '1' | '3' | '5' | '10'
+type Range = '1' | '3' | '5' | '10' | 'max'
 const RANGES: { value: Range; label: string }[] = [
-  { value: 'verlauf', label: 'Verlauf' },
   { value: '1', label: '1 J' },
   { value: '3', label: '3 J' },
   { value: '5', label: '5 J' },
   { value: '10', label: '10 J' },
+  { value: 'max', label: 'Max' },
 ]
 
 const ts = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10))
@@ -34,7 +34,9 @@ interface Point {
 
 export function Chart({ days, today, stichtag, startDate }: { days: Day[]; today: string; stichtag: string; startDate: string }) {
   const [range, setRange] = useState<Range>('3')
-  const end = range === 'verlauf' ? (today > startDate ? today : startDate) : addYears(today, +range)
+  // Max: everything since the start up to today, but at least one month so a fresh balance still draws.
+  const minEnd = addDays(startDate, 30)
+  const end = range === 'max' ? (today > minEnd ? today : minEnd) : addYears(today, +range)
 
   const data = useMemo(() => {
     const keep = new Set([today, stichtag, end])

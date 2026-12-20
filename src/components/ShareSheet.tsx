@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Loan } from '../lib/zins'
 import { randomId } from '../lib/storage'
-import { Group, IconButton, Row, Sheet } from './ui'
+import { Group, IconButton, Row, Sheet, useConfirm } from './ui'
 
 /** Share link base: configured public URL, else the address the admin has open right now. */
 const shareUrl = (publicUrl: string, token: string) => `${publicUrl || location.origin + location.pathname.replace(/\/[^/]*$/, '')}/shared/?s=${token}`
@@ -21,7 +21,7 @@ async function copy(text: string) {
 
 export function ShareSheet({ loan, publicUrl, setToken, onClose }: { loan: Loan; publicUrl: string; setToken: (t: string | undefined) => void; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
-  const [confirmOff, setConfirmOff] = useState(false)
+  const [confirmDialog, ask] = useConfirm()
   const url = loan.shareToken ? shareUrl(publicUrl, loan.shareToken) : ''
   const canShare = typeof navigator.share === 'function'
 
@@ -63,23 +63,33 @@ export function ShareSheet({ loan, publicUrl, setToken, onClose }: { loan: Loan;
           </Group>
           <Group footer="Ein neuer Link macht den alten ungültig.">
             <Row>
-              <button type="button" onClick={() => setToken(randomId(16))} className="min-h-6 text-accent">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await ask({ title: 'Neuen Link erzeugen?', message: `Der bisherige Link funktioniert dann nicht mehr. ${loan.name} braucht den neuen.`, confirmLabel: 'Erzeugen' })
+                  if (ok) setToken(randomId(16))
+                }}
+                className="min-h-6 text-accent"
+              >
                 Neuen Link erzeugen
               </button>
             </Row>
-            <Row className="justify-between">
-              <button type="button" onClick={() => (confirmOff ? setToken(undefined) : setConfirmOff(true))} className={`min-h-6 text-danger ${confirmOff ? 'font-semibold' : ''}`}>
-                {confirmOff ? 'Wirklich beenden' : 'Teilen beenden'}
+            <Row>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await ask({ title: 'Teilen beenden?', message: `Der Link funktioniert dann nicht mehr und ${loan.name} sieht das Guthaben nicht mehr.`, confirmLabel: 'Beenden', danger: true })
+                  if (ok) setToken(undefined)
+                }}
+                className="min-h-6 text-danger"
+              >
+                Teilen beenden
               </button>
-              {confirmOff && (
-                <button type="button" onClick={() => setConfirmOff(false)} className="min-h-6 text-accent">
-                  Behalten
-                </button>
-              )}
             </Row>
           </Group>
         </>
       )}
+      {confirmDialog}
     </Sheet>
   )
 }

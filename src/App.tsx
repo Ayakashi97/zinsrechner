@@ -37,23 +37,23 @@ const Center = ({ children }: { children: ReactNode }) => <div className="grid m
 
 function ShareView({ token }: { token: string }) {
   const today = heute()
-  const [loan, setLoan] = useState<Loan | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // The server inlines the loan into the page; fetch it only if it is missing (e.g. in dev).
+  const [embedded] = useState(() => {
+    const raw = document.getElementById('share-data')?.textContent
+    if (!raw) return null
+    try {
+      return { loan: parseLoan(JSON.parse(raw), 'Guthaben') }
+    } catch (e) {
+      return { error: (e as Error).message }
+    }
+  })
+  const [loan, setLoan] = useState<Loan | null>(embedded?.loan ?? null)
+  const [error, setError] = useState<string | null>(embedded?.error ?? null)
   const [stichtag, setStichtag] = useState(today)
   const [info, setInfo] = useState(false)
   useEffect(() => {
-    // The server inlines the loan into the page; fetch it only if it is missing (e.g. in dev).
-    const embedded = document.getElementById('share-data')?.textContent
-    if (embedded) {
-      try {
-        setLoan(parseLoan(JSON.parse(embedded), 'Guthaben'))
-      } catch (e) {
-        setError((e as Error).message)
-      }
-      return
-    }
-    loadShare(token).then(setLoan, (e: Error) => setError(e.message))
-  }, [token])
+    if (!embedded) loadShare(token).then(setLoan, (e: Error) => setError(e.message))
+  }, [token, embedded])
 
   if (error)
     return (

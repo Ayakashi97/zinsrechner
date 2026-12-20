@@ -107,6 +107,33 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 }
+/* Alert: small centered confirmation, like iOS */
+dialog.alert {
+  margin: auto;
+  width: min(300px, calc(100% - 48px));
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--c-surface);
+  color: var(--c-ink);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+dialog.alert::backdrop {
+  background: rgba(0, 0, 0, 0.35);
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.alert[open] {
+    animation: alert-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+@keyframes alert-in {
+  from {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+}
+
 /* Sheet: bottom sheet on phones, centered on wider screens */
 dialog.sheet {
   margin: auto auto 0;

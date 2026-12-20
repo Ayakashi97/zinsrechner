@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 /** iOS segmented control with a sliding selection pill. */
 export function Segmented<T extends string>({
@@ -112,6 +112,73 @@ export function Sheet({
       </div>
     </dialog>
   )
+}
+
+export interface ConfirmOptions {
+  title: string
+  message?: string
+  confirmLabel: string
+  danger?: boolean
+}
+
+/** Alert in the app's own design (replaces window.confirm): title, message, Abbrechen | action. */
+function ConfirmDialog({ title, message, confirmLabel, danger, onDone }: ConfirmOptions & { onDone: (ok: boolean) => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+  return (
+    <dialog
+      ref={ref}
+      className="alert"
+      role="alertdialog"
+      aria-labelledby="alert-title"
+      aria-describedby={message ? 'alert-msg' : undefined}
+      onCancel={(e) => {
+        // React bubbles this to a surrounding Sheet, which would close too.
+        e.stopPropagation()
+        e.preventDefault()
+        onDone(false)
+      }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="px-5 pt-5 pb-4 text-center">
+        <h2 id="alert-title" className="text-body font-semibold">
+          {title}
+        </h2>
+        {message && (
+          <p id="alert-msg" className="mt-1.5 text-sub leading-snug text-ink2">
+            {message}
+          </p>
+        )}
+      </div>
+      <div className="grid grid-cols-2 border-t border-sep">
+        <button type="button" autoFocus onClick={() => onDone(false)} className="min-h-12 border-r border-sep text-body text-accent active:bg-fill">
+          Abbrechen
+        </button>
+        <button type="button" onClick={() => onDone(true)} className={`min-h-12 text-body font-semibold active:bg-fill ${danger ? 'text-danger' : 'text-accent'}`}>
+          {confirmLabel}
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+/** `const [dialog, ask] = useConfirm()`; render `dialog`, then `if (await ask({...})) …`. */
+export function useConfirm() {
+  const [req, setReq] = useState<{ opts: ConfirmOptions; resolve: (ok: boolean) => void } | null>(null)
+  const ask = (opts: ConfirmOptions) => new Promise<boolean>((resolve) => setReq({ opts, resolve }))
+  const dialog = req && (
+    <ConfirmDialog
+      {...req.opts}
+      onDone={(ok) => {
+        req.resolve(ok)
+        setReq(null)
+      }}
+    />
+  )
+  return [dialog, ask] as const
 }
 
 /** Inset grouped list section. */
