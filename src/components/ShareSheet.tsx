@@ -4,7 +4,7 @@ import { randomId } from '../lib/storage'
 import { Group, IconButton, Row, Sheet } from './ui'
 
 /** Share link base: configured public URL, else the address the admin has open right now. */
-const shareUrl = (publicUrl: string, token: string) => `${publicUrl || location.origin + location.pathname.replace(/\/[^/]*$/, '')}/?s=${token}`
+const shareUrl = (publicUrl: string, token: string) => `${publicUrl || location.origin + location.pathname.replace(/\/[^/]*$/, '')}/shared/?s=${token}`
 
 async function copy(text: string) {
   try {

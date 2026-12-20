@@ -168,6 +168,12 @@ createServer((req, res) => {
   } catch {
     return json(res, 400, { error: 'ungültige Adresse' })
   }
+  // Share links live under /shared/?s=…; the page and its assets/API are the same, just one level down.
+  if (path === '/shared') {
+    res.writeHead(301, { location: `shared/${url.search}`, ...SEC_HEADERS })
+    return res.end()
+  }
+  if (path.startsWith('/shared/')) path = path.slice('/shared'.length)
   ;(path.startsWith('/api/') ? api(req, res, path, url) : serveStatic(req, res, path)).catch((e) => {
     const known = typeof e.code === 'number'
     if (!known) console.error(e)
