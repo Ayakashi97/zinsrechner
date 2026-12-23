@@ -1,36 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { conflict, sampleLoan, type Loan } from '../lib/zins'
-import { datum, heute, isISODate, num2, parseBetrag, parseRate, rateStr } from '../lib/format'
+import { sampleLoan, type Loan } from '../lib/zins'
+import { datum, heute } from '../lib/format'
 import { backupDates, loadBackup, parseState, randomId, type AppState } from '../lib/storage'
 import { Group, Row, Sheet, useConfirm } from './ui'
-
-/** Text field for an amount or a rate; commits on blur, but only if the text was really changed. */
-function DecimalField({ id, value, onCommit, rate }: { id: string; value: string; onCommit: (v: string) => void; rate?: boolean }) {
-  const [text, setText] = useState<string | null>(null)
-  const shown = rate ? rateStr(value) : num2(value)
-  const parsed = text === null ? null : rate ? parseRate(text) : parseBetrag(text, true)
-  const bad = text !== null && parsed === null
-  return (
-    <span className="flex items-baseline gap-1">
-      <input
-        id={id}
-        inputMode="decimal"
-        autoComplete="off"
-        value={text ?? shown}
-        onFocus={() => setText(shown)}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          if (parsed !== null && text !== shown) onCommit(parsed)
-          setText(null)
-        }}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        aria-invalid={bad}
-        className={`num w-28 bg-transparent text-right outline-none ${bad ? 'text-danger' : 'text-ink2'}`}
-      />
-      <span className="text-ink2">{rate ? '% p. a.' : '€'}</span>
-    </span>
-  )
-}
 
 export function SettingsSheet({
   loan,
@@ -53,15 +25,6 @@ export function SettingsSheet({
   const [name, setName] = useState(loan?.name ?? '')
 
   const update = (patch: Partial<Loan>) => loan && setState({ loans: state.loans.map((l) => (l.id === loan.id ? { ...l, ...patch } : l)) })
-  const setSettings = (patch: Partial<Loan['settings']>) => {
-    if (!loan) return
-    const settings = { ...loan.settings, ...patch }
-    const broken = conflict(loan, { ...loan, settings })
-    setMsg(broken ? { text: `Nicht geändert. ${broken}`, bad: true } : null)
-    if (!broken) update({ settings })
-  }
-  const earliest = loan?.events.reduce((m, e) => (e.date < m ? e.date : m), '9999-12-31') ?? '9999-12-31'
-
   const [dates, setDates] = useState<string[]>([])
   useEffect(() => {
     backupDates().then(setDates, () => {}) // no list, no row; everything else still works
@@ -114,36 +77,6 @@ export function SettingsSheet({
                 onBlur={() => (name.trim() ? update({ name: name.trim() }) : setName(loan.name))}
                 className="w-40 bg-transparent text-right text-ink2 outline-none"
               />
-            </Row>
-            <Row>
-              <label htmlFor="s-cap" className="flex-1">
-                Startkapital
-              </label>
-              <DecimalField id="s-cap" value={loan.settings.startCapital} onCommit={(v) => setSettings({ startCapital: v })} />
-            </Row>
-            <Row>
-              <label htmlFor="s-date" className="flex-1">
-                Startdatum
-              </label>
-              <input
-                id="s-date"
-                type="date"
-                value={loan.settings.startDate}
-                max={earliest === '9999-12-31' ? undefined : earliest}
-                onChange={(e) => {
-                  const v = e.target.value
-                  if (!isISODate(v)) return
-                  if (v > earliest) return setMsg({ text: 'Das Startdatum kann nicht nach der ersten Buchung liegen.', bad: true })
-                  setSettings({ startDate: v })
-                }}
-                className="text-ink2"
-              />
-            </Row>
-            <Row>
-              <label htmlFor="s-rate" className="flex-1">
-                Zinssatz
-              </label>
-              <DecimalField id="s-rate" rate value={loan.settings.rate} onCommit={(v) => setSettings({ rate: v })} />
             </Row>
           </Group>
           <Group>

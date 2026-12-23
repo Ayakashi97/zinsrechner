@@ -22,7 +22,7 @@ export function NewLoanSheet({ today, onCreate, onClose }: { today: string; onCr
           create()
         }}
       >
-        <Group footer="An wen das Geld geht, z. B. „Anna“.">
+        <Group footer="Für wen das Guthaben ist, z. B. „Anna“.">
           <Row>
             <label htmlFor="n-name" className="sr-only">
               Name

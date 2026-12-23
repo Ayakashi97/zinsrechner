@@ -1,9 +1,10 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import Decimal from 'decimal.js'
 import { compute, lastDate, type Loan } from '../lib/zins'
 import { addYears, datum, daysBetween, eur, eurSigned } from '../lib/format'
 import { Chart } from './Chart'
 import { Ledger, type LedgerActions } from './Ledger'
+import { YearSheet } from './YearSheet'
 import { Group, Icon, IconButton, Row } from './ui'
 
 const ZERO = new Decimal(0)
@@ -23,6 +24,7 @@ interface Common {
 }
 
 export function LoanView({ loan, today, stichtag, setStichtag, onInfo, actions }: Common & { loan: Loan; actions?: LedgerActions }) {
+  const [yearOpen, setYearOpen] = useState(false)
   const last = lastDate(loan)
   const until = maxDate(addYears(today, 10), addYears(stichtag, 1), last)
   const { days, ledger } = useMemo(() => compute(loan, until), [loan, until])
@@ -46,8 +48,9 @@ export function LoanView({ loan, today, stichtag, setStichtag, onInfo, actions }
       {next && day && <NextCredit date={next.date} amount={next.amount} pot={day.pot.toNumber()} daysLeft={daysBetween(stichtag, next.date)} />}
       <Chart days={days} credits={credits} today={today} stichtag={stichtag} startDate={loan.settings.startDate} />
       <div className="mt-10">
-        <Ledger entries={ledger.filter((e) => e.date <= cutoff)} today={today} actions={actions} />
+        <Ledger entries={ledger.filter((e) => e.date <= cutoff)} today={today} actions={actions} onYear={loan.settings.startDate <= today ? () => setYearOpen(true) : undefined} />
       </div>
+      {yearOpen && <YearSheet loan={loan} today={today} onClose={() => setYearOpen(false)} />}
     </>
   )
 }

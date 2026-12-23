@@ -1,6 +1,6 @@
 # Zinsrechner
 
-Verwaltet privat verliehenes Geld: Tageszins (Actual/Actual), Zinstopf mit Gutschrift am 1.1., Aufstockungen, Rückzahlungen, Zinsänderungen, Endabrechnung. Mehrere Guthaben, ein Admin-Login, schreibgeschützte Teilen-Links pro Guthaben. Details zur Rechnung und zum Aufbau: [PLAN.md](PLAN.md).
+Verwaltet private Guthaben mit Zinsen: Tageszins (Actual/Actual), Zinstopf mit Gutschrift am 1.1., Aufstockungen, Rückzahlungen, Zinsänderungen, Endabrechnung. Mehrere Guthaben, ein Admin-Login, schreibgeschützte Teilen-Links pro Guthaben. Dazu eine druckbare Jahresübersicht. Regeln zu Rechnung, Speichern und Gestaltung: [PLAN.md](PLAN.md).
 
 ## Lokal entwickeln
 
@@ -22,7 +22,7 @@ npm run server
 npm run dev
 ```
 
-Vite leitet `/api` an den Server auf Port 8099 weiter. Tests:
+Vite leitet `/api` und `/shared` an den Server auf Port 8099 weiter. Tests (laufen auch bei jedem Push auf GitHub):
 
 ```bash
 npm test

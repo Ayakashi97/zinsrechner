@@ -122,6 +122,7 @@ async function sharePage(req, res, loan) {
     const style = await read(css[1])
     html = html.replace(css[0], () => `<style>${style}</style>`)
   }
+  html = html.replace(/\s*<link rel="(?:manifest|apple-touch-icon)"[^>]*>/g, '') // extra requests a proxy may block
   const icon = Buffer.from(await read('favicon.svg')).toString('base64')
   html = html.replace('href="./favicon.svg"', () => `href="data:image/svg+xml;base64,${icon}"`)
   const data = JSON.stringify(publicLoan(loan)).replace(/</g, '\\u003c')
@@ -182,12 +183,6 @@ async function api(req, res, path, url) {
 
   if (path === '/api/logout' && req.method === 'POST') return json(res, 200, { ok: true }, { 'set-cookie': cookie(req, '', 0) })
 
-  if (path === '/api/share' && req.method === 'GET') {
-    const loan = await findShared(url.searchParams.get('t'))
-    if (!loan) return json(res, 404, { error: 'Dieser Link ist nicht (mehr) gültig.' })
-    return json(res, 200, { loan: publicLoan(loan) })
-  }
-
   if (path === '/api/state') {
     if (!PASSWORD) return json(res, 503, { error: 'nopassword' })
     if (!validSession(req)) return json(res, 401, { error: 'login' })
@@ -226,7 +221,7 @@ async function api(req, res, path, url) {
   json(res, 404, { error: 'unbekannt' })
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon' }
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.ico': 'image/x-icon' }
 async function serveStatic(req, res, path) {
   const rel = normalize(path === '/' ? '/index.html' : path)
   const file = join(ROOT, rel)
@@ -272,12 +267,12 @@ const notFound = (res, kind = 'page') => {
 }
 
 /**
- * Share links: /shared/?s=<token>. Only a valid token gets the page; besides that only the
- * page's own assets and the read-only share API are reachable. Everything else is a 404.
+ * Share links: /shared/?s=<token>. Only a valid token gets the page, which contains everything
+ * it needs. Everything else is a 404.
  */
 async function shared(req, res, rest, url) {
   if (rest === '') {
-    // "/shared?s=…" → "/shared/?s=…" so the page's relative asset paths resolve.
+    // "/shared?s=…" → "/shared/?s=…", the only path a proxy in front has to let through.
     res.writeHead(301, { location: `shared/${url.search}`, ...SEC_HEADERS })
     return res.end()
   }
@@ -285,8 +280,6 @@ async function shared(req, res, rest, url) {
     const loan = await findShared(url.searchParams.get('s'))
     return loan ? sharePage(req, res, loan) : notFound(res, 'link')
   }
-  if (rest === '/api/share') return api(req, res, rest, url)
-  if (rest === '/favicon.svg' || /^\/assets\/[\w.-]+$/.test(rest)) return serveStatic(req, res, rest)
   notFound(res, 'link')
 }
 

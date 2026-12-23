@@ -73,5 +73,7 @@ it('die Teilen-Seite zeigt nur das eine Guthaben, ohne Notizen, komprimiert und 
   expect(res.headers.get('x-robots-tag')).toBe('noindex')
   expect(html).toContain('"name":"Anna"')
   expect(html).not.toMatch(/GEHEIM|FREMD|abcdefghijklmnopqrstuv/)
-  for (const path of ['/shared/', '/shared/?s=falschfalschfalsch', '/shared/xyz', '/shared/api/state', '/shared/api/backups']) expect((await fetch(B + path)).status).toBe(404)
+  // One response is all a proxy lets through: nothing may be loaded separately.
+  expect(html).not.toMatch(/<(?:script|link)[^>]*(?:src|href)="\./)
+  for (const path of ['/shared/', '/shared/?s=falschfalschfalsch', '/shared/xyz', '/shared/api/state', '/shared/api/share', '/shared/index.html']) expect((await fetch(B + path)).status).toBe(404)
 })

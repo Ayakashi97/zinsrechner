@@ -2,7 +2,7 @@ import type { Entry, LoanEvent } from '../lib/zins'
 import { datum, eur, eurSigned, pct } from '../lib/format'
 import { Group, Icon, IconButton, Row, useConfirm, type ConfirmOptions } from './ui'
 
-const title = (e: Entry) =>
+export const title = (e: Entry) =>
   ({
     START: 'Startbetrag',
     AUFSTOCKUNG: 'Aufstockung',
@@ -21,7 +21,7 @@ export interface LedgerActions {
   onEditStart: () => void
 }
 
-export function Ledger({ entries, today, actions }: { entries: Entry[]; today: string; actions?: LedgerActions }) {
+export function Ledger({ entries, today, actions, onYear }: { entries: Entry[]; today: string; actions?: LedgerActions; onYear?: () => void }) {
   const [confirmDialog, ask] = useConfirm()
   const byYear = new Map<string, Entry[]>()
   for (const e of [...entries].reverse()) {
@@ -31,9 +31,12 @@ export function Ledger({ entries, today, actions }: { entries: Entry[]; today: s
 
   return (
     <section aria-labelledby="buchungen">
-      <h2 id="buchungen" className="mb-3 text-title font-semibold">
-        Buchungen
-      </h2>
+      <div className="mb-1 flex items-center justify-between">
+        <h2 id="buchungen" className="text-title font-semibold">
+          Buchungen
+        </h2>
+        {onYear && <IconButton icon="doc" label="Jahresübersicht" onClick={onYear} />}
+      </div>
       {[...byYear].map(([year, list]) => (
         <Group key={year} title={<span className="text-body font-semibold text-ink">{year}</span>}>
           {list.map((e) => (

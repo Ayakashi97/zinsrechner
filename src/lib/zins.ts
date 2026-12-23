@@ -53,7 +53,7 @@ export interface Entry {
 const ZERO = new Decimal(0)
 // 365 × (4/365) sums to 39.999…9 at finite precision; snap before rounding or comparing.
 const snap = (d: Decimal) => d.toDP(12)
-const daysInYear = (iso: string) => {
+export const daysInYear = (iso: string) => {
   const y = +iso.slice(0, 4)
   return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 366 : 365
 }
@@ -162,6 +162,35 @@ export function conflict(before: LoanData, after: LoanData): string | undefined 
   return e.kind === 'ENDABRECHNUNG'
     ? `Für die Endabrechnung vom ${datum(e.date)} wäre dann nichts mehr offen.`
     : `Die Rückzahlung vom ${datum(e.date)} wäre dann höher als das Kapital an diesem Tag.`
+}
+
+export interface YearSummary {
+  from: string // 1.1., or the start in the first year
+  to: string // 31.12., or today in the running year
+  opening: Decimal
+  rate: Decimal // valid at the beginning
+  entries: Entry[] // everything that moved money or changed the rate, oldest first
+  interest: Decimal
+  closing: Decimal
+  capital: Decimal
+}
+
+/** One calendar year in whole cents: opening + entries + interest = closing. */
+export function yearSummary(loan: LoanData, year: number, today: string): YearSummary {
+  const { startDate } = loan.settings
+  const last = `${year}-12-31`
+  const to = today < last ? today : last
+  const from = startDate > `${year}-01-01` ? startDate : `${year}-01-01`
+  const { days, ledger } = compute(loan, to)
+  const before = days.findLast((d) => d.date < from)
+  const end = days.at(-1)!
+  const cents = (d: Decimal) => snap(d).toDP(2)
+  const opening = cents(before?.total ?? ZERO)
+  const closing = cents(end.total)
+  // The credit on 1.1. only moves interest from the pot to the capital, it is not new money.
+  const entries = ledger.filter((e) => e.date >= from && e.kind !== 'GUTSCHRIFT')
+  const moved = entries.reduce((s, e) => s.add(e.amount), ZERO)
+  return { from, to, opening, rate: before?.rate ?? new Decimal(loan.settings.rate), entries, interest: closing.sub(opening).sub(moved), closing, capital: cents(end.capital) }
 }
 
 /** Sample data: 1.000 €, 4 % p.a., start 01.01.2026. */

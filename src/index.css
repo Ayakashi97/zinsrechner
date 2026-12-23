@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Apple system colors, see PLAN.md §2.2 */
+/* Apple system colors, see PLAN.md */
 :root {
   color-scheme: light dark;
   --c-bg: #f2f2f7;
@@ -41,7 +41,7 @@
   --color-fill: var(--c-fill);
   --color-bar: var(--c-bar);
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  /* type scale, see PLAN.md §2.3 */
+  /* type scale, see PLAN.md */
   --text-hero: 56px;
   --text-hero-sm: 44px;
   --text-large: 34px;
@@ -182,3 +182,54 @@ dialog.sheet::backdrop {
   }
 }
 
+
+/* Printing the Jahresübersicht: only that page, always black on white */
+.print-page {
+  display: none;
+}
+@media print {
+  body:has(.print-page) #root {
+    display: none;
+  }
+  body:has(.print-page) {
+    background: #fff;
+    color: #000;
+  }
+  .print-page {
+    display: block;
+    font-size: 11pt;
+  }
+  .print-page h1 {
+    font-size: 20pt;
+    font-weight: 600;
+  }
+  .print-page table {
+    width: 100%;
+    margin: 18pt 0;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .print-page tr {
+    break-inside: avoid;
+    border-bottom: 0.5pt solid #bbb;
+  }
+  .print-page td {
+    padding: 6pt 0;
+    vertical-align: top;
+  }
+  .print-page td:last-child {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .print-page small {
+    display: block;
+    font-size: 9pt;
+    color: #555;
+  }
+  .print-page .strong {
+    font-weight: 600;
+  }
+  .print-page small {
+    font-weight: 400;
+  }
+}

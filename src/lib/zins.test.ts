@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compute, conflict, type LoanEvent, type LoanData as State } from './zins'
+import { compute, conflict, yearSummary, type LoanEvent, type LoanData as State } from './zins'
 import { parseBetrag, parseRate, rateStr } from './format'
 
 const st = (startDate: string, events: Omit<LoanEvent, 'id'>[] = [], startCapital = '1000', rate = '4'): State => ({
@@ -149,5 +149,34 @@ describe('conflict', () => {
   it('blockiert nicht wegen eines schon vorhandenen Fehlers', () => {
     const kaputt = st('2026-01-01', [spaeter], '500')
     expect(conflict(kaputt, st('2026-01-01', [spaeter, { date: '2026-07-01', type: 'AUFSTOCKUNG', amount: '10' }], '500'))).toBeUndefined()
+  })
+})
+
+describe('yearSummary', () => {
+  const s = st('2025-07-01', [
+    { date: '2026-03-01', type: 'AUFSTOCKUNG', amount: '500' },
+    { date: '2026-09-01', type: 'RUECKZAHLUNG', amount: '200' },
+  ])
+  it('erstes Jahr beginnt bei 0 mit dem Startbetrag', () => {
+    const y = yearSummary(s, 2025, '2027-05-05')
+    expect([y.from, y.to, y.opening.toFixed(2)]).toEqual(['2025-07-01', '2025-12-31', '0.00'])
+    expect(y.entries.map((e) => e.kind)).toEqual(['START'])
+    expect(y.interest.toFixed(2)).toBe('20.16') // 184 Tage × 1000 × 4 % / 365
+  })
+  it('Anfangsstand eines Jahres ist der Endstand des Vorjahres, die Gutschrift zählt nicht doppelt', () => {
+    const [a, b] = [yearSummary(s, 2025, '2027-05-05'), yearSummary(s, 2026, '2027-05-05')]
+    expect(b.opening.eq(a.closing)).toBe(true)
+    expect(b.entries.map((e) => e.kind)).toEqual(['AUFSTOCKUNG', 'RUECKZAHLUNG'])
+    expect(b.opening.add(300).add(b.interest).toFixed(2)).toBe(b.closing.toFixed(2))
+    expect(b.interest.gt(50) && b.interest.lt(56)).toBe(true)
+  })
+  it('laufendes Jahr endet heute, spätere Buchungen fehlen', () => {
+    const y = yearSummary(s, 2026, '2026-06-30')
+    expect(y.to).toBe('2026-06-30')
+    expect(y.entries.map((e) => e.kind)).toEqual(['AUFSTOCKUNG'])
+  })
+  it('nach der Endabrechnung bleibt 0, die Zinsen stimmen trotzdem', () => {
+    const y = yearSummary(st('2027-01-01', [{ date: '2027-07-01', type: 'ENDABRECHNUNG' }]), 2027, '2028-01-01')
+    expect([y.closing.toFixed(2), y.interest.toFixed(2)]).toEqual(['0.00', '19.84'])
   })
 })

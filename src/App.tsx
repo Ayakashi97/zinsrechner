@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { conflict, type Loan, type LoanEvent } from './lib/zins'
 import { heute } from './lib/format'
-import { load, loadShare, login, logout, parseLoan, save, type AppState, type LoadResult } from './lib/storage'
+import { adopt, isCurrent, load, login, logout, parseLoan, refresh, save, type AppState, type LoadResult } from './lib/storage'
 import { Icon, IconButton } from './components/ui'
 import { LoanView, Overview, dayAt } from './components/LoanView'
 import { BookingSheet } from './components/BookingSheet'
@@ -12,9 +12,34 @@ import { NewLoanSheet } from './components/NewLoanSheet'
 import { StartSheet } from './components/StartSheet'
 
 export default function App() {
-  // Share view only under …/shared/ (the server already checked the token before serving it).
-  const token = location.pathname.endsWith('/shared/') ? new URLSearchParams(location.search).get('s') : null
-  return token ? <ShareView token={token} /> : <Admin />
+  // The server puts the shared balance into the page (only after checking the link's key).
+  const shared = document.getElementById('share-data')?.textContent
+  return shared ? <ShareView data={shared} /> : <Admin />
+}
+
+/** Calls back whenever the tab or app comes to the front again. */
+function useOnReturn(callback: () => void) {
+  const latest = useRef(callback)
+  useEffect(() => {
+    latest.current = callback
+  })
+  useEffect(() => {
+    const on = () => document.visibilityState === 'visible' && latest.current()
+    document.addEventListener('visibilitychange', on)
+    window.addEventListener('focus', on)
+    return () => {
+      document.removeEventListener('visibilitychange', on)
+      window.removeEventListener('focus', on)
+    }
+  }, [])
+}
+
+/** Selected date. Without an explicit choice it follows today, also in a tab left open overnight. */
+function useStichtag() {
+  const [today, setToday] = useState(heute)
+  const [picked, setPicked] = useState<string | null>(null)
+  useOnReturn(() => setToday(heute()))
+  return { today, stichtag: picked ?? today, setStichtag: (d: string) => setPicked(d === today ? null : d) }
 }
 
 function Shell({ left, right, children }: { left: ReactNode; right?: ReactNode; children: ReactNode }) {
@@ -35,40 +60,17 @@ const Center = ({ children }: { children: ReactNode }) => <div className="grid m
 
 /* ---------- read-only view behind a share link ---------- */
 
-function ShareView({ token }: { token: string }) {
-  const today = heute()
-  // The server inlines the loan into the page; fetch it only if it is missing (e.g. in dev).
-  const [embedded] = useState(() => {
-    const raw = document.getElementById('share-data')?.textContent
-    if (!raw) return null
+function ShareView({ data }: { data: string }) {
+  const { today, stichtag, setStichtag } = useStichtag()
+  const [info, setInfo] = useState(false)
+  const [loan] = useState(() => {
     try {
-      return { loan: parseLoan(JSON.parse(raw), 'Guthaben') }
-    } catch (e) {
-      return { error: (e as Error).message }
+      return parseLoan(JSON.parse(data), 'Guthaben')
+    } catch {
+      return null
     }
   })
-  const [loan, setLoan] = useState<Loan | null>(embedded?.loan ?? null)
-  const [error, setError] = useState<string | null>(embedded?.error ?? null)
-  const [stichtag, setStichtag] = useState(today)
-  const [info, setInfo] = useState(false)
-  useEffect(() => {
-    if (!embedded) loadShare(token).then(setLoan, (e: Error) => setError(e.message))
-  }, [token, embedded])
-
-  if (error)
-    return (
-      <div className="grid min-h-dvh place-items-center p-6">
-        <div className="w-full max-w-[400px] rounded-[20px] bg-surface px-7 pt-10 pb-8 text-center">
-          <div className="mx-auto mb-5 grid size-16 place-items-center rounded-full bg-accent/15 text-accent">
-            <Icon name="unlink" className="size-[30px]" />
-          </div>
-          <h1 className="text-title font-semibold">{error.startsWith('Das Guthaben') ? 'Gerade nicht erreichbar' : 'Link nicht gültig'}</h1>
-          <p className="mt-2.5 text-sub text-ink2">{error}</p>
-          <p className="mt-7 text-foot text-ink2">Zinsrechner</p>
-        </div>
-      </div>
-    )
-  if (!loan) return <Center>Wird geladen …</Center>
+  if (!loan) return <Center>Dieses Guthaben konnte nicht gelesen werden.</Center>
   const day = dayAt(loan, stichtag)
   return (
     <Shell
@@ -80,7 +82,7 @@ function ShareView({ token }: { token: string }) {
       }
     >
       <LoanView loan={loan} today={today} stichtag={stichtag} setStichtag={setStichtag} onInfo={() => setInfo(true)} />
-      {info && <InfoSheet capital={day?.capital} rate={day?.rate} year={+stichtag.slice(0, 4)} onClose={() => setInfo(false)} />}
+      {info && <InfoSheet capital={day?.capital} rate={day?.rate} date={stichtag} onClose={() => setInfo(false)} />}
     </Shell>
   )
 }
@@ -90,7 +92,14 @@ function ShareView({ token }: { token: string }) {
 function Admin() {
   const [res, setRes] = useState<LoadResult | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const reload = () => load().then(setRes, (e: Error) => setError(e.message))
+  const reload = () =>
+    load().then(
+      (r) => {
+        if (r.status === 'ok') adopt(r.rev)
+        setRes(r)
+      },
+      (e: Error) => setError(e.message),
+    )
   useEffect(() => {
     reload()
   }, [])
@@ -150,13 +159,18 @@ type View = 'all' | string // loan id
 const withoutEvent = (l: Loan, id: string): Loan => ({ ...l, events: l.events.filter((e) => e.id !== id) })
 
 function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string }) {
-  const today = heute()
+  const { today, stichtag, setStichtag } = useStichtag()
   const [state, setState] = useState(initial)
   const [view, setView] = useState<View>(initial.loans.length === 1 ? initial.loans[0].id : 'all')
-  const [stichtag, setStichtag] = useState(today)
   const [modal, setModal] = useState<Modal>(null)
   const [notice, setNotice] = useState<{ text: string; retry?: boolean } | null>(null)
   const [needLogin, setNeedLogin] = useState(false)
+
+  const takeOver = (fresh: { state: AppState; rev: string }) => {
+    adopt(fresh.rev)
+    synced.current = fresh.state
+    setState(fresh.state)
+  }
 
   const persist = async (s: AppState) => {
     const r = await save(s)
@@ -166,17 +180,27 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
     // Another device saved in the meantime: take its state instead of overwriting it.
     const fresh = await load().catch(() => null)
     if (fresh?.status !== 'ok') return setNotice({ text: 'Der Stand wurde auf einem anderen Gerät geändert und konnte nicht geladen werden.', retry: true })
-    synced.current = fresh.state
-    setState(fresh.state)
+    takeOver(fresh)
     setModal(null)
     setNotice({ text: 'Auf einem anderen Gerät wurde inzwischen etwas geändert. Der neue Stand ist geladen. Bitte trage deine letzte Änderung noch einmal ein.' })
   }
 
   // Every change is a discrete commit (✓ or leaving a field), so save it right away; skip what came from the server.
   const synced = useRef(initial)
+  const latest = useRef(state)
   useEffect(() => {
+    latest.current = state
     if (state !== synced.current) persist(state)
   }, [state])
+
+  // Back in front: show what other devices changed meanwhile. Never while something is being
+  // entered or still unsaved; then the check on saving takes over.
+  useOnReturn(async () => {
+    if (modal || notice?.retry || needLogin) return
+    const before = latest.current
+    const fresh = await refresh().catch(() => null)
+    if (fresh?.status === 'ok' && !isCurrent(fresh.rev) && latest.current === before) takeOver(fresh)
+  })
 
   if (needLogin)
     return (
@@ -223,7 +247,7 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
       {state.loans.length === 0 ? (
         <div className="mx-auto max-w-sm pt-24 text-center">
           <h2 className="text-large leading-tight font-bold">Noch kein Guthaben</h2>
-          <p className="mt-2 text-sub text-ink2">Lege für jede Person, der du Geld geliehen hast, ein eigenes Guthaben an.</p>
+          <p className="mt-2 text-sub text-ink2">Lege für jede Person ein eigenes Guthaben an.</p>
           <button type="button" onClick={() => setModal({ kind: 'new' })} className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-6 font-semibold text-white">
             <Icon name="plus" className="size-5" />
             Guthaben anlegen
@@ -285,7 +309,7 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
         />
       )}
       {modal?.kind === 'share' && current && <ShareSheet loan={current} publicUrl={publicUrl} setToken={(t) => updateLoan({ ...current, shareToken: t })} onClose={close} />}
-      {modal?.kind === 'info' && <InfoSheet capital={day?.capital} rate={day?.rate} year={+stichtag.slice(0, 4)} onClose={close} />}
+      {modal?.kind === 'info' && <InfoSheet capital={day?.capital} rate={day?.rate} date={stichtag} onClose={close} />}
       {modal?.kind === 'new' && (
         <NewLoanSheet
           today={today}

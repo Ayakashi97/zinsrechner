@@ -1,12 +1,13 @@
 import Decimal from 'decimal.js'
 import { eur, num2, pct } from '../lib/format'
+import { daysInYear } from '../lib/zins'
 import { Sheet } from './ui'
 
 /** "Wie wird gerechnet?" with a worked example from the current loan (or 1.000 € / 4 %). */
-export function InfoSheet({ capital, rate, year, onClose }: { capital?: Decimal; rate?: Decimal; year: number; onClose: () => void }) {
+export function InfoSheet({ capital, rate, date, onClose }: { capital?: Decimal; rate?: Decimal; date: string; onClose: () => void }) {
   const c = capital && capital.gt(0) ? capital : new Decimal(1000)
   const r = rate ?? new Decimal(4)
-  const diy = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 366 : 365
+  const diy = daysInYear(date)
   const daily = c.mul(r).div(100).div(diy)
 
   return (

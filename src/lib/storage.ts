@@ -77,12 +77,19 @@ export const randomId = (bytes = 9) =>
     .replace(/\//g, '_')
     .replace(/=+$/, '')
 
-export type LoadResult = { status: 'ok'; state: AppState; publicUrl: string } | { status: 'login' } | { status: 'nopassword' }
+export type LoadResult = { status: 'ok'; state: AppState; rev: string; publicUrl: string } | { status: 'login' } | { status: 'nopassword' }
 
 const jsonOrNull = async (res: Response) => (res.headers.get('content-type')?.includes('application/json') ? res.json() : null)
 
-/** Revision of the state this tab last loaded or saved; the server rejects saves based on an older one. */
-let rev = ''
+/**
+ * The server state this tab builds on. The server rejects saves based on an outdated revision.
+ * adopt() swaps the object, so saves queued before it notice that they belong to the old state.
+ */
+let base = { rev: '' }
+export const adopt = (rev: string) => {
+  base = { rev }
+}
+export const isCurrent = (rev: string) => rev === base.rev
 
 export async function load(): Promise<LoadResult> {
   const res = await fetch('api/state', { cache: 'no-store' })
@@ -90,8 +97,7 @@ export async function load(): Promise<LoadResult> {
   if (res.status === 401) return { status: 'login' }
   if (res.status === 503) return { status: 'nopassword' }
   if (!res.ok || !body || !('state' in body)) throw new Error('Server nicht erreichbar. Läuft server.mjs?')
-  rev = body.rev
-  return { status: 'ok', state: body.state === null ? { loans: [] } : parseState(body.state), publicUrl: body.publicUrl ?? '' }
+  return { status: 'ok', state: body.state === null ? { loans: [] } : parseState(body.state), rev: body.rev, publicUrl: body.publicUrl ?? '' }
 }
 
 export type SaveResult = { status: 'ok' | 'login' | 'conflict' } | { status: 'error'; message: string }
@@ -102,10 +108,12 @@ let saving: Promise<unknown> = Promise.resolve()
  * The same check as on load runs first: a value that could not be loaded again must never be stored.
  */
 export function save(state: AppState): Promise<SaveResult> {
+  const from = base
   const run = saving.then(async (): Promise<SaveResult> => {
+    if (from !== base) return { status: 'conflict' }
     let body: string
     try {
-      body = JSON.stringify({ state: parseState(state), rev })
+      body = JSON.stringify({ state: parseState(state), rev: from.rev })
     } catch (e) {
       return { status: 'error', message: (e as Error).message }
     }
@@ -114,7 +122,7 @@ export function save(state: AppState): Promise<SaveResult> {
       if (res.status === 401) return { status: 'login' }
       if (res.status === 409) return { status: 'conflict' }
       if (!res.ok) return { status: 'error', message: `Der Server meldet einen Fehler (${res.status}).` }
-      rev = (await res.json()).rev
+      from.rev = (await res.json()).rev
       return { status: 'ok' }
     } catch {
       return { status: 'error', message: 'Der Server ist gerade nicht erreichbar.' }
@@ -145,9 +153,5 @@ export async function login(password: string): Promise<string | null> {
 
 export const logout = () => fetch('api/logout', { method: 'POST' })
 
-export async function loadShare(token: string): Promise<Loan> {
-  const res = await fetch(`api/share?t=${encodeURIComponent(token)}`, { cache: 'no-store' })
-  const body = await jsonOrNull(res)
-  if (!res.ok) throw new Error(res.status === 404 ? 'Dieser Link wurde beendet oder durch einen neuen ersetzt. Bitte die Person, die ihn dir geschickt hat, um einen neuen Link.' : 'Das Guthaben konnte gerade nicht geladen werden. Bitte später erneut versuchen.')
-  return parseLoan(body?.loan, 'Guthaben')
-}
+/** load(), but after pending saves, so it can never return a state older than what this tab just saved. */
+export const refresh = () => saving.then(load)
