@@ -81,27 +81,59 @@ export type LoadResult = { status: 'ok'; state: AppState; publicUrl: string } | 
 
 const jsonOrNull = async (res: Response) => (res.headers.get('content-type')?.includes('application/json') ? res.json() : null)
 
+/** Revision of the state this tab last loaded or saved; the server rejects saves based on an older one. */
+let rev = ''
+
 export async function load(): Promise<LoadResult> {
   const res = await fetch('api/state', { cache: 'no-store' })
   const body = await jsonOrNull(res)
   if (res.status === 401) return { status: 'login' }
   if (res.status === 503) return { status: 'nopassword' }
   if (!res.ok || !body || !('state' in body)) throw new Error('Server nicht erreichbar. Läuft server.mjs?')
+  rev = body.rev
   return { status: 'ok', state: body.state === null ? { loans: [] } : parseState(body.state), publicUrl: body.publicUrl ?? '' }
 }
 
+export type SaveResult = { status: 'ok' | 'login' | 'conflict' } | { status: 'error'; message: string }
 let saving: Promise<unknown> = Promise.resolve()
 
-/** Saves right away, in order; keepalive lets the last save finish even if the tab is closed. */
-export function save(state: AppState): Promise<void> {
-  const body = JSON.stringify({ state })
-  const run = saving.then(async () => {
-    const res = await fetch('api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body, keepalive: body.length < 60000 })
-    if (res.status === 401) throw new Error('Abgemeldet. Die letzte Änderung wurde nicht gespeichert. Nach dem Neuladen und Anmelden bitte erneut eintragen.')
-    if (!res.ok) throw new Error(`Speichern fehlgeschlagen (${res.status}).`)
+/**
+ * Saves right away, in order; keepalive lets the last save finish even if the tab is closed.
+ * The same check as on load runs first: a value that could not be loaded again must never be stored.
+ */
+export function save(state: AppState): Promise<SaveResult> {
+  const run = saving.then(async (): Promise<SaveResult> => {
+    let body: string
+    try {
+      body = JSON.stringify({ state: parseState(state), rev })
+    } catch (e) {
+      return { status: 'error', message: (e as Error).message }
+    }
+    try {
+      const res = await fetch('api/state', { method: 'PUT', headers: { 'content-type': 'application/json' }, body, keepalive: body.length < 60000 })
+      if (res.status === 401) return { status: 'login' }
+      if (res.status === 409) return { status: 'conflict' }
+      if (!res.ok) return { status: 'error', message: `Der Server meldet einen Fehler (${res.status}).` }
+      rev = (await res.json()).rev
+      return { status: 'ok' }
+    } catch {
+      return { status: 'error', message: 'Der Server ist gerade nicht erreichbar.' }
+    }
   })
-  saving = run.catch(() => {})
+  saving = run
   return run
+}
+
+/** Days with a copy the server kept, newest first. */
+export async function backupDates(): Promise<string[]> {
+  const res = await fetch('api/backups', { cache: 'no-store' })
+  return res.ok ? (await res.json()).dates : []
+}
+
+export async function loadBackup(date: string): Promise<AppState> {
+  const res = await fetch(`api/backups?d=${date}`, { cache: 'no-store' })
+  if (!res.ok) throw new Error(`Der Stand konnte nicht geladen werden (${res.status}).`)
+  return parseState((await res.json()).state)
 }
 
 export async function login(password: string): Promise<string | null> {

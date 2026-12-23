@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { compute, type LoanEvent, type LoanData as State } from './zins'
-import { parseBetrag } from './format'
+import { compute, conflict, type LoanEvent, type LoanData as State } from './zins'
+import { parseBetrag, parseRate, rateStr } from './format'
 
 const st = (startDate: string, events: Omit<LoanEvent, 'id'>[] = [], startCapital = '1000', rate = '4'): State => ({
   settings: { startDate, startCapital, rate },
@@ -105,9 +105,9 @@ describe('parseBetrag', () => {
     ['1 234,56 €', '1234.56'],
   ])('%s → %s', (input, out) => expect(parseBetrag(input)).toBe(out))
 
-  it.each(['abc', '-5', '0', '', '1,2,3'])('lehnt %s ab', (input) => expect(parseBetrag(input)).toBeNull())
+  it.each(['abc', '-5', '0', '', '1,2,3', '10,005', '0,0000001'])('lehnt %s ab', (input) => expect(parseBetrag(input)).toBeNull())
 
-  it('0 nur wenn erlaubt (Zinssatz)', () => expect(parseBetrag('0', true)).toBe('0'))
+  it('0 nur wenn erlaubt (Startkapital)', () => expect(parseBetrag('0', true)).toBe('0'))
 })
 
 import { parseState } from './storage'
@@ -124,5 +124,30 @@ describe('parseState', () => {
   })
   it('lehnt kaputte Beträge ab', () => {
     expect(() => parseState({ loans: [{ id: 'a', name: 'A', settings: { startDate: '2026-01-01', startCapital: '-1', rate: '4' }, events: [] }] })).toThrow(/Startkapital/)
+  })
+})
+
+describe('parseRate', () => {
+  it.each([
+    ['3,125', '3.125'],
+    ['3.125', '3.125'],
+    ['4,00 %', '4'],
+    ['0', '0'],
+  ])('%s → %s', (input, out) => expect(parseRate(input)).toBe(out))
+  it.each(['', 'abc', '-1', '1.000,5', '4000'])('lehnt %s ab', (input) => expect(parseRate(input)).toBeNull())
+  it('Anzeigen und wieder Einlesen verändert den Satz nicht', () => expect(parseRate(rateStr('3.125'))).toBe('3.125'))
+})
+
+describe('conflict', () => {
+  const spaeter = { date: '2026-06-01', type: 'RUECKZAHLUNG', amount: '800' } as const
+  it('meldet, wenn eine frühere Buchung eine spätere Rückzahlung unmöglich macht', () => {
+    const before = st('2026-01-01', [spaeter])
+    expect(conflict(before, st('2026-01-01', [spaeter, { date: '2026-03-01', type: 'RUECKZAHLUNG', amount: '500' }]))).toMatch(/01\.06\.2026/)
+    expect(conflict(before, st('2026-01-01', [spaeter, { date: '2026-03-01', type: 'RUECKZAHLUNG', amount: '100' }]))).toBeUndefined()
+    expect(conflict(before, st('2026-01-01', [spaeter], '500'))).toMatch(/01\.06\.2026/)
+  })
+  it('blockiert nicht wegen eines schon vorhandenen Fehlers', () => {
+    const kaputt = st('2026-01-01', [spaeter], '500')
+    expect(conflict(kaputt, st('2026-01-01', [spaeter, { date: '2026-07-01', type: 'AUFSTOCKUNG', amount: '10' }], '500'))).toBeUndefined()
   })
 })

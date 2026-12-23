@@ -17,6 +17,7 @@ const title = (e: Entry) =>
 export interface LedgerActions {
   onEdit: (e: LoanEvent) => void
   onDelete: (id: string) => void
+  deleteWarning: (id: string) => string | undefined // what deleting it would break
   onEditStart: () => void
 }
 
@@ -90,7 +91,7 @@ function LedgerRow({ e, future, actions, ask }: { e: Entry; future: boolean; act
           label={`${name} löschen`}
           danger
           onClick={async () => {
-            const ok = await ask({ title: `${title(e)} löschen?`, message: `Die Buchung vom ${datum(e.date)} wird gelöscht. Die Zinsen werden neu berechnet.`, confirmLabel: 'Löschen', danger: true })
+            const ok = await ask({ title: `${title(e)} löschen?`, message: actions.deleteWarning(e.event!.id) ?? `Die Buchung vom ${datum(e.date)} wird gelöscht. Die Zinsen werden neu berechnet.`, confirmLabel: 'Löschen', danger: true })
             if (ok) actions.onDelete(e.event!.id)
           }}
         />

@@ -1,15 +1,19 @@
 // Zinsrechner server: serves dist/, stores state in $DATA_DIR/state.json, one admin password,
 // read-only share links per loan. No dependencies.
 import { createServer } from 'node:http'
-import { readFile, writeFile, rename, mkdir } from 'node:fs/promises'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { copyFile, readFile, readdir, rename, rm, mkdir, writeFile } from 'node:fs/promises'
+import { constants, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto'
 import { join, normalize, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'dist')
 const DATA_DIR = process.env.DATA_DIR ?? './data'
 const FILE = join(DATA_DIR, 'state.json')
+const BACKUPS = join(DATA_DIR, 'backups')
+const KEEP_BACKUPS = 30
 const PORT = +(process.env.PORT ?? 8099)
 const MAX_BODY = 1024 * 1024
 const SESSION_DAYS = 30
@@ -67,11 +71,19 @@ const throttled = () => {
 const SEC_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
+  'x-robots-tag': 'noindex', // a share link posted somewhere must not end up in search results
   'content-security-policy': "frame-ancestors 'self'",
 }
 const json = (res, code, body, extra = {}) => {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...SEC_HEADERS, ...extra })
   res.end(JSON.stringify(body))
+}
+/** Sends text, gzipped when the client takes it. */
+async function sendText(req, res, headers, body) {
+  const zip = /\bgzip\b/.test(req.headers['accept-encoding'] ?? '')
+  const data = zip ? await promisify(gzip)(body) : body
+  res.writeHead(200, { ...headers, vary: 'accept-encoding', ...(zip && { 'content-encoding': 'gzip' }), ...SEC_HEADERS })
+  res.end(data)
 }
 async function readBody(req) {
   if (!req.headers['content-type']?.includes('application/json')) throw Object.assign(new Error('JSON erwartet'), { code: 415 })
@@ -96,7 +108,7 @@ const publicLoan = ({ name, settings, events }) => ({ id: 'share', name, setting
  * The whole share page in one response: JS, CSS, icon and the loan data inlined, so it works
  * even when a proxy in front only lets the exact /shared/ path through.
  */
-async function sharePage(res, loan) {
+async function sharePage(req, res, loan) {
   const read = (rel) => readFile(join(ROOT, rel), 'utf8')
   let html = await read('index.html')
   const js = /<script[^>]*src="\.\/([^"]+)"[^>]*><\/script>/.exec(html)
@@ -114,8 +126,7 @@ async function sharePage(res, loan) {
   html = html.replace('href="./favicon.svg"', () => `href="data:image/svg+xml;base64,${icon}"`)
   const data = JSON.stringify(publicLoan(loan)).replace(/</g, '\\u003c')
   html = html.replace('</head>', () => `<script id="share-data" type="application/json">${data}</script></head>`)
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SEC_HEADERS })
-  res.end(html)
+  await sendText(req, res, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }, html)
 }
 
 /** The loan behind a share token, or null. */
@@ -123,13 +134,34 @@ async function findShared(t) {
   if (typeof t !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(t)) return null
   return (await readState())?.loans?.find((l) => l.shareToken === t) ?? null
 }
-async function readState() {
+/** Content of state.json, or null before the first save. */
+async function readRaw() {
   try {
-    return JSON.parse(await readFile(FILE, 'utf8'))
+    return await readFile(FILE, 'utf8')
   } catch (e) {
     if (e.code === 'ENOENT') return null
     throw e
   }
+}
+const readState = async () => JSON.parse((await readRaw()) ?? 'null')
+/** Identifies a saved state, so a client with an outdated copy can be told apart. */
+const revOf = (raw) => (raw === null ? '' : sha(raw).toString('hex'))
+
+/** Before the first change of a day, keep a copy of the state as it was. */
+async function backupToday() {
+  await mkdir(BACKUPS, { recursive: true })
+  try {
+    await copyFile(FILE, join(BACKUPS, `${new Date().toISOString().slice(0, 10)}.json`), constants.COPYFILE_EXCL)
+  } catch (e) {
+    if (e.code === 'EEXIST' || e.code === 'ENOENT') return // already done today, or nothing saved yet
+    throw e
+  }
+  for (const old of (await backupDates()).slice(KEEP_BACKUPS)) await rm(join(BACKUPS, `${old}.json`))
+}
+/** Dates (YYYY-MM-DD) with a copy, newest first. */
+async function backupDates() {
+  const files = await readdir(BACKUPS).catch(() => [])
+  return files.filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).map((f) => f.slice(0, 10)).sort().reverse()
 }
 
 async function api(req, res, path, url) {
@@ -159,21 +191,37 @@ async function api(req, res, path, url) {
   if (path === '/api/state') {
     if (!PASSWORD) return json(res, 503, { error: 'nopassword' })
     if (!validSession(req)) return json(res, 401, { error: 'login' })
-    if (req.method === 'GET') return json(res, 200, { state: await readState(), publicUrl: PUBLIC_URL })
+    if (req.method === 'GET') {
+      const raw = await readRaw()
+      return json(res, 200, { state: JSON.parse(raw ?? 'null'), rev: revOf(raw), publicUrl: PUBLIC_URL })
+    }
     if (req.method === 'PUT') {
       const body = await readBody(req)
       if (!body || typeof body !== 'object' || !body.state || !Array.isArray(body.state.loans)) return json(res, 400, { error: 'erwartet { state: { loans } }' })
       // Writes run one after another (overlapping saves would interleave in the tmp file),
       // and atomically, so a power cut never leaves a half-written state.json.
+      const next = JSON.stringify(body.state, null, 2)
       const run = writeQueue.then(async () => {
-        await mkdir(DATA_DIR, { recursive: true })
-        await writeFile(`${FILE}.tmp`, JSON.stringify(body.state, null, 2))
+        const raw = await readRaw()
+        if (raw === next) return // a retry after a lost reply: already saved
+        if (body.rev !== revOf(raw)) throw Object.assign(new Error('veralteter Stand'), { code: 409 })
+        await backupToday().catch((e) => console.error('Tageskopie fehlgeschlagen:', e)) // must not block saving
+        await writeFile(`${FILE}.tmp`, next)
         await rename(`${FILE}.tmp`, FILE)
       })
       writeQueue = run.catch(() => {})
       await run
-      return json(res, 200, { ok: true })
+      return json(res, 200, { rev: revOf(next) })
     }
+  }
+
+  if (path === '/api/backups' && req.method === 'GET') {
+    if (!validSession(req)) return json(res, 401, { error: 'login' })
+    const dates = await backupDates()
+    const date = url.searchParams.get('d')
+    if (!date) return json(res, 200, { dates })
+    if (!dates.includes(date)) return json(res, 404, { error: 'unbekannt' })
+    return json(res, 200, { state: JSON.parse(await readFile(join(BACKUPS, `${date}.json`), 'utf8')) })
   }
   json(res, 404, { error: 'unbekannt' })
 }
@@ -186,8 +234,7 @@ async function serveStatic(req, res, path) {
   try {
     const data = await readFile(file)
     const hashed = rel.startsWith('/assets/')
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache', ...SEC_HEADERS })
-    res.end(data)
+    await sendText(req, res, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache' }, data)
   } catch {
     notFound(res)
   }
@@ -236,7 +283,7 @@ async function shared(req, res, rest, url) {
   }
   if (rest === '/') {
     const loan = await findShared(url.searchParams.get('s'))
-    return loan ? sharePage(res, loan) : notFound(res, 'link')
+    return loan ? sharePage(req, res, loan) : notFound(res, 'link')
   }
   if (rest === '/api/share') return api(req, res, rest, url)
   if (rest === '/favicon.svg' || /^\/assets\/[\w.-]+$/.test(rest)) return serveStatic(req, res, rest)

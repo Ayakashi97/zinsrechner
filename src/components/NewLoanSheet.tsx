@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Loan } from '../lib/zins'
-import { isISODate, num2, parseBetrag } from '../lib/format'
+import { isISODate, num2, parseBetrag, parseRate } from '../lib/format'
 import { randomId } from '../lib/storage'
 import { Group, Row, Sheet } from './ui'
 
@@ -10,7 +10,7 @@ export function NewLoanSheet({ today, onCreate, onClose }: { today: string; onCr
   const [date, setDate] = useState(today)
   const [rate, setRate] = useState('4,00')
   const c = parseBetrag(capital)
-  const r = parseBetrag(rate, true)
+  const r = parseRate(rate)
   const ok = !!name.trim() && c !== null && r !== null && isISODate(date)
   const create = () => ok && onCreate({ id: randomId(), name: name.trim(), settings: { startDate: date, startCapital: c, rate: r }, events: [] })
 

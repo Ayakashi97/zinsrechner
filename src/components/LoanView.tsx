@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react'
 import Decimal from 'decimal.js'
-import { compute, type Loan } from '../lib/zins'
+import { compute, lastDate, type Loan } from '../lib/zins'
 import { addYears, datum, daysBetween, eur, eurSigned } from '../lib/format'
 import { Chart } from './Chart'
 import { Ledger, type LedgerActions } from './Ledger'
@@ -8,7 +8,6 @@ import { Group, Icon, IconButton, Row } from './ui'
 
 const ZERO = new Decimal(0)
 const maxDate = (...d: string[]) => d.reduce((a, b) => (a > b ? a : b))
-const lastDate = (l: Loan) => l.events.reduce((m, e) => (e.date > m ? e.date : m), l.settings.startDate)
 
 /** Day values at the given date, or undefined before the start. */
 export function dayAt(loan: Loan, date: string) {

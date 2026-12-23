@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js'
-import { addDays } from './format'
+import { addDays, datum } from './format'
 
 export type EventType = 'AUFSTOCKUNG' | 'RUECKZAHLUNG' | 'ZINSAENDERUNG' | 'ENDABRECHNUNG'
 
@@ -149,6 +149,19 @@ export function compute(state: LoanData, until: string): { days: Day[]; ledger: 
   }
 
   return { days, ledger }
+}
+
+export const lastDate = (l: LoanData) => l.events.reduce((m, e) => (e.date > m ? e.date : m), l.settings.startDate)
+
+/** What a change would break: the first booking that is impossible after it but was fine before. */
+export function conflict(before: LoanData, after: LoanData): string | undefined {
+  const broken = (l: LoanData) => compute(l, lastDate(l)).ledger.filter((e) => e.warning)
+  const known = new Set(broken(before).map((e) => e.key))
+  const e = broken(after).find((x) => !known.has(x.key))
+  if (!e) return undefined
+  return e.kind === 'ENDABRECHNUNG'
+    ? `Für die Endabrechnung vom ${datum(e.date)} wäre dann nichts mehr offen.`
+    : `Die Rückzahlung vom ${datum(e.date)} wäre dann höher als das Kapital an diesem Tag.`
 }
 
 /** Sample data: 1.000 €, 4 % p.a., start 01.01.2026. */

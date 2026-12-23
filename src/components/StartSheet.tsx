@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import type { Loan } from '../lib/zins'
-import { datum, isISODate, num2, parseBetrag } from '../lib/format'
+import { conflict, type Loan } from '../lib/zins'
+import { datum, isISODate, num2, parseBetrag, parseRate, rateStr } from '../lib/format'
 import { Group, Row, Sheet } from './ui'
 
 /** Edit the starting point of a balance: amount, date and initial rate. */
 export function StartSheet({ loan, onSave, onClose }: { loan: Loan; onSave: (s: Loan['settings']) => void; onClose: () => void }) {
   const [capital, setCapital] = useState(num2(loan.settings.startCapital))
   const [date, setDate] = useState(loan.settings.startDate)
-  const [rate, setRate] = useState(num2(loan.settings.rate))
+  const [rate, setRate] = useState(rateStr(loan.settings.rate))
   const c = parseBetrag(capital, true)
-  const r = parseBetrag(rate, true)
+  const r = parseRate(rate)
   const earliest = loan.events.reduce((m, e) => (e.date < m ? e.date : m), '9999-12-31')
   const error = !isISODate(date)
     ? 'Bitte ein Datum wählen.'
@@ -19,7 +19,7 @@ export function StartSheet({ loan, onSave, onClose }: { loan: Loan; onSave: (s: 
         ? 'Bitte einen gültigen Betrag eingeben, z. B. 1.000,00.'
         : r === null
           ? 'Bitte einen Zinssatz wie 4,00 eingeben.'
-          : null
+          : (conflict(loan, { ...loan, settings: { startDate: date, startCapital: c, rate: r } }) ?? null)
   const save = () => !error && c !== null && r !== null && onSave({ startDate: date, startCapital: c, rate: r })
 
   return (

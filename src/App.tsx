@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Loan, LoanEvent } from './lib/zins'
+import { conflict, type Loan, type LoanEvent } from './lib/zins'
 import { heute } from './lib/format'
 import { load, loadShare, login, logout, parseLoan, save, type AppState, type LoadResult } from './lib/storage'
 import { Icon, IconButton } from './components/ui'
@@ -103,7 +103,7 @@ function Admin() {
   return <AdminApp initial={res.state} publicUrl={res.publicUrl} />
 }
 
-function Login({ onDone }: { onDone: () => void }) {
+function Login({ onDone, hint }: { onDone: () => void; hint?: string }) {
   const [pw, setPw] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -126,6 +126,7 @@ function Login({ onDone }: { onDone: () => void }) {
       >
         <img src="./favicon.svg" alt="" className="mx-auto size-16 rounded-[14px]" />
         <h1 className="mt-4 text-title font-semibold">Zinsrechner</h1>
+        {hint && <p className="mt-2 text-sub text-ink2">{hint}</p>}
         <div className="mt-6 flex items-center rounded-xl bg-surface py-1 pr-1 pl-4">
           <label htmlFor="pw" className="sr-only">
             Passwort
@@ -146,26 +147,47 @@ function Login({ onDone }: { onDone: () => void }) {
 type Modal = { kind: 'booking'; event?: LoanEvent } | { kind: 'settings' } | { kind: 'share' } | { kind: 'info' } | { kind: 'new' } | { kind: 'start' } | null
 type View = 'all' | string // loan id
 
+const withoutEvent = (l: Loan, id: string): Loan => ({ ...l, events: l.events.filter((e) => e.id !== id) })
+
 function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string }) {
   const today = heute()
   const [state, setState] = useState(initial)
   const [view, setView] = useState<View>(initial.loans.length === 1 ? initial.loans[0].id : 'all')
   const [stichtag, setStichtag] = useState(today)
   const [modal, setModal] = useState<Modal>(null)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ text: string; retry?: boolean } | null>(null)
+  const [needLogin, setNeedLogin] = useState(false)
 
-  // Every change is a discrete commit (✓ or leaving a field), so save it right away; skip the initial render.
-  const first = useRef(true)
+  const persist = async (s: AppState) => {
+    const r = await save(s)
+    if (r.status === 'ok') return setNotice(null)
+    if (r.status === 'login') return setNeedLogin(true)
+    if (r.status === 'error') return setNotice({ text: `${r.message} Deine letzte Änderung ist noch nicht gespeichert.`, retry: true })
+    // Another device saved in the meantime: take its state instead of overwriting it.
+    const fresh = await load().catch(() => null)
+    if (fresh?.status !== 'ok') return setNotice({ text: 'Der Stand wurde auf einem anderen Gerät geändert und konnte nicht geladen werden.', retry: true })
+    synced.current = fresh.state
+    setState(fresh.state)
+    setModal(null)
+    setNotice({ text: 'Auf einem anderen Gerät wurde inzwischen etwas geändert. Der neue Stand ist geladen. Bitte trage deine letzte Änderung noch einmal ein.' })
+  }
+
+  // Every change is a discrete commit (✓ or leaving a field), so save it right away; skip what came from the server.
+  const synced = useRef(initial)
   useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
-    }
-    save(state).then(
-      () => setSaveError(null),
-      (e: Error) => setSaveError(e.message),
-    )
+    if (state !== synced.current) persist(state)
   }, [state])
+
+  if (needLogin)
+    return (
+      <Login
+        hint="Deine Sitzung ist abgelaufen. Nach dem Anmelden wird deine letzte Änderung gespeichert."
+        onDone={() => {
+          setNeedLogin(false)
+          persist(state)
+        }}
+      />
+    )
 
   const loan = state.loans.find((l) => l.id === view)
   const shown: View = loan ? loan.id : state.loans.length === 1 ? state.loans[0].id : 'all'
@@ -185,10 +207,17 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
         </>
       }
     >
-      {saveError && (
-        <p role="alert" className="mt-4 rounded-xl bg-surface px-4 py-3 text-sub text-danger">
-          {saveError}
-        </p>
+      {notice && (
+        <div role="alert" className="sticky top-16 z-10 mt-4 flex items-center gap-3 rounded-xl bg-surface py-2 pr-2 pl-4 text-sub text-danger">
+          <p className="flex-1">{notice.text}</p>
+          {notice.retry ? (
+            <button type="button" onClick={() => persist(state)} className="min-h-11 shrink-0 px-2 font-semibold text-accent">
+              Erneut versuchen
+            </button>
+          ) : (
+            <IconButton icon="xmark" label="Hinweis schließen" onClick={() => setNotice(null)} />
+          )}
+        </div>
       )}
 
       {state.loans.length === 0 ? (
@@ -209,7 +238,8 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
           onInfo={() => setModal({ kind: 'info' })}
           actions={{
             onEdit: (event) => setModal({ kind: 'booking', event }),
-            onDelete: (id) => updateLoan({ ...current, events: current.events.filter((e) => e.id !== id) }),
+            onDelete: (id) => updateLoan(withoutEvent(current, id)),
+            deleteWarning: (id) => conflict(current, withoutEvent(current, id)),
             onEditStart: () => setModal({ kind: 'start' }),
           }}
         />
@@ -229,7 +259,7 @@ function AdminApp({ initial, publicUrl }: { initial: AppState; publicUrl: string
             close()
           }}
           onDelete={(id) => {
-            updateLoan({ ...current, events: current.events.filter((e) => e.id !== id) })
+            updateLoan(withoutEvent(current, id))
             close()
           }}
         />

@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "npm run build && vitest run",
     "server": "node --env-file-if-exists=.env server.mjs",
     "addon": "npm run build && rm -rf addon/dist && cp -R dist addon/dist && cp server.mjs addon/"
   },

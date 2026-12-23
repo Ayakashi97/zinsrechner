@@ -37,6 +37,8 @@ npm test
 
 Die Daten liegen in `/data` des Add-ons und sind in jedem HA-Backup enthalten.
 
+Vor der ersten Änderung eines Tages legt der Server eine Kopie des Stands ab und behält die letzten 30. Zurückholen: in der App unter **Einstellungen → Früheren Stand laden**.
+
 **Neue Version veröffentlichen:** In `addon/config.yaml` die `version` erhöhen, dann `npm run addon` ausführen. Das baut die App und kopiert den Build nach `addon/dist`, dieser Ordner wird mit eingecheckt, weil HA nur den Ordner `addon/` baut. Danach committen und pushen. HA zeigt das Update dann im Add-on an.
 
 ## Teilen-Links von außen erreichbar machen

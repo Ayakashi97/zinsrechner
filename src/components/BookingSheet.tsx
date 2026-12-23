@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { compute, type EventType, type Loan, type LoanEvent } from '../lib/zins'
+import { compute, conflict, type EventType, type Loan, type LoanEvent } from '../lib/zins'
 import { randomId } from '../lib/storage'
-import { datum, eur, eurSigned, num2, parseBetrag, pct } from '../lib/format'
+import { datum, eur, eurSigned, num2, parseBetrag, parseRate, pct, rateStr } from '../lib/format'
 import { Group, Row, Segmented, Sheet, useConfirm } from './ui'
 
 const TYPE_NAMES: Record<EventType, string> = { AUFSTOCKUNG: 'Die Aufstockung', RUECKZAHLUNG: 'Die Rückzahlung', ZINSAENDERUNG: 'Die Zinsänderung', ENDABRECHNUNG: 'Die Endabrechnung' }
@@ -11,7 +11,6 @@ const TYPES: { value: EventType; label: string }[] = [
   { value: 'RUECKZAHLUNG', label: 'Rückzahlung' },
   { value: 'ZINSAENDERUNG', label: 'Zinssatz' },
 ]
-
 
 export function BookingSheet({
   event,
@@ -30,14 +29,14 @@ export function BookingSheet({
 }) {
   const [type, setType] = useState<EventType>(event?.type ?? 'AUFSTOCKUNG')
   const [date, setDate] = useState(event?.date ?? (today < state.settings.startDate ? state.settings.startDate : today))
-  const [value, setValue] = useState(event?.amount ? num2(event.amount) : event?.rate ? num2(event.rate) : '')
+  const [value, setValue] = useState(event?.amount ? num2(event.amount) : event?.rate ? rateStr(event.rate) : '')
   const [note, setNote] = useState(event?.note ?? '')
   const [confirmDialog, ask] = useConfirm()
   const [newId] = useState(() => randomId())
 
   const isRate = type === 'ZINSAENDERUNG'
   const isEnd = type === 'ENDABRECHNUNG'
-  const parsed = isEnd ? '' : parseBetrag(value, isRate)
+  const parsed = isEnd ? '' : isRate ? parseRate(value) : parseBetrag(value)
   const beforeStart = date < state.settings.startDate
 
   let draft: LoanEvent | null = null
@@ -47,10 +46,10 @@ export function BookingSheet({
     else if (!isEnd) draft.amount = parsed
   }
   // Let the engine validate: preview the booking in the full recomputed history.
-  const preview =
-    draft
-      ? compute({ ...state, events: [...state.events.filter((e) => e.id !== draft!.id), draft] }, date).ledger.find((e) => e.key === draft!.id)
-      : undefined
+  const others = state.events.filter((e) => e.id !== event?.id)
+  const after = draft && { ...state, events: [...others, draft] }
+  const preview = after ? compute(after, date).ledger.find((e) => e.key === draft!.id) : undefined
+  const blocked = preview?.warning ?? (after ? conflict(state, after) : undefined)
 
   const error = beforeStart
     ? `Das Datum liegt vor dem Start (${datum(state.settings.startDate)}).`
@@ -58,8 +57,8 @@ export function BookingSheet({
       ? isRate
         ? 'Bitte einen Zinssatz wie 3,5 eingeben.'
         : 'Bitte einen Betrag größer als 0 eingeben, z. B. 250,00.'
-      : preview?.warning
-  const valid = !!draft && !!preview && !preview.warning
+      : blocked
+  const valid = !!draft && !!preview && !blocked
 
   return (
     <Sheet
@@ -96,7 +95,7 @@ export function BookingSheet({
               data-autofocus={!event || undefined}
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              onBlur={() => parsed && setValue(num2(parsed))}
+              onBlur={() => parsed && setValue(isRate ? rateStr(parsed) : num2(parsed))}
               className="num w-full max-w-[260px] bg-transparent text-right text-large font-semibold tracking-[-0.01em] outline-none"
               aria-invalid={!!error}
               aria-describedby="b-msg"
@@ -166,7 +165,7 @@ export function BookingSheet({
                 <button
                   type="button"
                   onClick={async () => {
-                    const ok = await ask({ title: 'Buchung löschen?', message: `${TYPE_NAMES[event.type]} vom ${datum(event.date)} wird gelöscht. Die Zinsen werden neu berechnet.`, confirmLabel: 'Löschen', danger: true })
+                    const ok = await ask({ title: 'Buchung löschen?', message: conflict(state, { ...state, events: others }) ?? `${TYPE_NAMES[event.type]} vom ${datum(event.date)} wird gelöscht. Die Zinsen werden neu berechnet.`, confirmLabel: 'Löschen', danger: true })
                     if (ok) onDelete(event.id)
                   }}
                   className="min-h-11 w-full text-center text-danger"
