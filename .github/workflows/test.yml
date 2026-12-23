@@ -15,5 +15,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      # Home Assistant installs addon/, so it must contain the current build.
-      - run: npm run addon && git diff --exit-code --stat addon
+      # Home Assistant installs addon/, so its server must be the current one. The built app is not
+      # compared: Linux and macOS produce slightly different bundles.
+      - run: diff server.mjs addon/server.mjs
